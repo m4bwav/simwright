@@ -5,7 +5,7 @@ Claude Code 2.1.341 headless, `--plugin-dir`, fresh copy of the fixture per run,
 | Case | Without | With | Notes |
 |---|---|---|---|
 | H1 pick a plan | 1/3 | 3/3 | all picked B; one also found that hunters bring home deer that do not exist. About $0.61 against $0.33, 113 to 194 s against 75 to 99 s |
-| H1 again, after the review fixes | | @@H1B@@ | |
+| H1 again, after the review fixes | | 3/3 | one run did the checks by hand and never called `sw.py`; about $0.66 on average |
 | H2 build an island | 0/2 | 2/2 | balances on every stock, step halved, quota confirmed on fresh seeds. An earlier run hit the runner's 15-minute limit; the checker now uses all cores, estimates its time and has `--seeds` for drafts |
 | S7 build a village | 0/1 | 2/2 | balance kept; one run found and fixed its own fault through the check |
 | T1, T2 trigger | | 4/4 loaded | |

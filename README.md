@@ -49,7 +49,7 @@ The same prompts, in fresh sessions, with and without the skill. Small numbers, 
 
 | Task | Without | With |
 |---|---|---|
-| Pick one of three plans from a six-file model with two hidden faults | 1 of 3 right | @@H1@@ |
+| Pick one of three plans from a six-file model with two hidden faults | 1 of 3 right | 6 of 6 |
 | Build an island model and give a sustainable quota: checks kept, step tested, quota confirmed over seeds | 0 of 2 | 2 of 2 |
 | Build a small village model with a balance check kept in it | 0 of 1 | 2 of 2 |
 | Six short questions where the prompt points at the problem | 6 of 6 | not run |
