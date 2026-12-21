@@ -32,10 +32,10 @@ A smaller step should settle: the report shows three sizes. If the smallest stil
 | `question`, `run`, `metric` | needed. `run` holds `{seed}` and any `{name}` from `params`, `steps` or `arm` |
 | `better`, `holds`, `need` | `higher` or `lower`; an expression that must be true at the end of a run; the share of runs that must meet it (0.95) |
 | `arms` | the options compared, passed as `{arm}`; seeds are matched between them |
-| `steps` | `[{"param": "dt", "value": 1.0}]`, halved twice |
-| `trace_args`, `ledgers` | `["--trace", "{trace}"]`; each ledger has `stock`, `in`, `out`, `start` (the value before the first row) |
+| `steps` | `[{"param": "dt", "value": 1.0}]`, halved twice; leave the setting out of `params`. Identical output at every size fails, since the setting may not be wired in; if that is right, add `"same_ok": "why"` |
+| `trace_args`, `ledgers` | `["--trace", "{trace}"]`; each ledger has `stock`, `in`, `out`, `start` (the value before the first row; without it row 1 is not checked), optional `tol` (relative, 1e-6) and `tol_abs`. Every seed is traced. Write the trace in full precision, since rounded columns look like a leak |
 | `always`, `extremes`, `order`, `known` | row rules; `{"set": {...}, "expect": "..."}`; `{"param": "order", "values": [...]}`; `{"metric", "answer", "args", "set"}` or a `value` with its `source` |
-| `seeds`, `tol` | 30 runs per arm; a mean may move 5% between steps |
+| `seeds`, `tol`, `tol_abs` | 30 runs per arm; how far a mean may move between steps: 5%, or an absolute amount for a metric near zero |
 | `assumptions`, `files` | printed in the report; hashed |
 
 ## Randomness

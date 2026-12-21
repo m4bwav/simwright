@@ -45,7 +45,16 @@ python skills/simwright/scripts/sw.py check village/trust.json
 
 ## Evidence
 
-@@EVIDENCE@@
+The same prompts, in fresh sessions, with and without the skill. Small numbers, graded by reading the replies and the files, not blind. Details: [ai-docs/notes/prove.md](ai-docs/notes/prove.md).
+
+| Task | Without | With |
+|---|---|---|
+| Pick one of three plans from a six-file model with two hidden faults | 1 of 3 right | @@H1@@ |
+| Build an island model and give a sustainable quota: checks kept, step tested, quota confirmed over seeds | 0 of 2 | 2 of 2 |
+| Build a small village model with a balance check kept in it | 0 of 1 | 2 of 2 |
+| Six short questions where the prompt points at the problem | 6 of 6 | not run |
+
+The last row matters: on a one-file model with an obvious question, a strong model does not need this plugin. It costs roughly twice as much per answer on the plan task.
 
 ## What it is not for
 

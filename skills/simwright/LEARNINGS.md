@@ -6,12 +6,18 @@ Write an entry the moment a real signal happens: a user correction, the same err
 
 ## Active
 
-<!-- Example (delete once you have a real entry):
-### L-001 · 2026-12-21 · One-line lesson in plain words
-- Trigger: what happened, with dates or counts
-- Hypothesis: why
-- Rule: the shortest instruction that prevents the trigger
-- Evidence: C-20261221-1, T-20261221-1, confirmed 2026-12-21
-- Scope: skill | repo:<slug> | env:<name> | global
+### L-001 · 2026-12-21 · A checker that only knows its own fixtures passes faulty models
+- Trigger: an independent review broke the first `check` 16 ways although all its tests passed
+- Hypothesis: the tests were written by the author of the code, from the faults already in mind
+- Rule: after changing a verdict in `sw.py`, have a fresh reader try to make it pass a faulty model, and keep each success as a test
+- Evidence: C-20261221-2, T-20261221-1
+- Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
--->
+
+### L-002 · 2026-12-21 · Agents see the symptom of a bad step and argue it away
+- Trigger: bare runs of case H1 noticed the herd dying with no hunters and still ranked that plan last, "either way"
+- Hypothesis: an explanation in words feels like a test
+- Rule: a rejected option needs the smaller step as much as the winner does (SKILL.md, rule 1)
+- Evidence: ai-docs/notes/baseline.md, T-20261221-1
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21

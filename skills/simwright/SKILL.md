@@ -40,6 +40,8 @@ Read [evergreen.json](evergreen.json). If `contradiction` is set or today is on 
 
 `SW ledger trace.csv --stock food --in grown --out eaten,spoiled --start 150` checks one trace on its own.
 
+Between options, `ties` are the ones the runs cannot separate from the best: say so instead of naming a winner.
+
 ## Neighbours
 
 ludowright judges game design and constant-rate economy tables; procwright has ready-made ecosystem and forest generators; datawright fits parameters to data; chartwright draws the runs; labwright finds a machine for heavy ones. When runs no longer finish in time, or the model needs space, networks or collisions, move to a library: [references/method.md](references/method.md).

@@ -87,11 +87,15 @@ def evaluate(text, names):
         return go(ast.parse(text, mode="eval"))
     except SyntaxError:
         raise Bad(f"cannot read the expression \"{text}\"")
+    except (ZeroDivisionError, OverflowError, ValueError) as e:
+        raise Bad(f"\"{text}\" cannot be worked out: {e}")
 
 
 # ---------- known answers ----------
 
 def erlang_c(lam, mu, c):
+    if lam < 0 or mu <= 0 or c < 1:
+        raise Bad("a queue needs lam >= 0, mu > 0 and c >= 1")
     a, c = lam / mu, int(c)
     if a >= c:
         raise Bad("the queue is not stable: arrivals reach or exceed capacity")
@@ -109,11 +113,11 @@ def sir_final(r0, s0=1.0):
 KNOWN = {
     "queue_wait": (lambda lam, mu, c=1: erlang_c(lam, mu, c) / (c * mu - lam), "mean wait in line, M/M/c: lam mu [c]"),
     "queue_length": (lambda lam, mu, c=1: lam * erlang_c(lam, mu, c) / (c * mu - lam), "mean number waiting, M/M/c: lam mu [c]"),
-    "queue_busy": (lambda lam, mu, c=1: lam / (c * mu), "share of time a server is busy: lam mu [c]"),
+    "queue_busy": (lambda lam, mu, c=1: erlang_c(lam, mu, c) * 0 + lam / (c * mu), "share of time a server is busy: lam mu [c]"),
     "logistic": (lambda r, k, n0, t: k / (1 + (k - n0) / n0 * math.exp(-r * t)), "logistic growth at time t: r k n0 t"),
     "lotka_period": (lambda a, g: 2 * math.pi / math.sqrt(a * g), "predator-prey period for small swings: a (prey birth) g (predator death)"),
     "lotka_v": (lambda a, b, g, d, x, y: d * x - g * math.log(x) + b * y - a * math.log(y), "predator-prey constant of motion: a b g d x y"),
-    "sir_final": (sir_final, "share ever infected: r0 [s0]"),
+    "sir_final": (sir_final, "share infected by the end, counting those infected at the start: r0 [s0, the share susceptible at the start]"),
     "extinct": (lambda b, d, n0=1: 1.0 if b <= d else (d / b) ** n0, "chance a birth-death line dies out: b d [n0]"),
     "walk_var": (lambda n: float(n), "variance of a symmetric unit walk after n steps: n"),
 }
@@ -126,6 +130,8 @@ def known_value(name, args):
         return KNOWN[name][0](**args)
     except TypeError:
         raise Bad(f"{name} takes {KNOWN[name][1]}")
+    except (ZeroDivisionError, OverflowError, ValueError) as e:
+        raise Bad(f"{name} cannot be worked out for {args}: {e}")
 
 
 # ---------- running the model ----------
@@ -135,7 +141,8 @@ class Model:
         self.spec, self.folder = spec, folder
         self.base = dict(spec.get("params", {}))
         for s in spec.get("steps") or []:
-            self.base.setdefault(s["param"], s["value"])
+            if self.base.setdefault(s["param"], s["value"]) != s["value"]:
+                raise Bad(f"step '{s['param']}' is {s['value']} under \"steps\" but {self.base[s['param']]} under \"params\"; leave it out of params")
         self.runs = 0
 
     def run(self, arm, seed, trace=None, **over):
@@ -168,6 +175,8 @@ class Model:
             raise Bad(f"cannot start {parts[0]}")
         except subprocess.TimeoutExpired:
             raise Bad(f"the model ran past {self.spec.get('timeout', 120)} s: {' '.join(parts)}")
+        if r.returncode:
+            raise Bad(f"the model stopped with exit code {r.returncode}: {' '.join(parts)}\n{r.stderr[-600:]}")
         for line in reversed(r.stdout.splitlines()):
             if line.strip().startswith("{"):
                 try:
@@ -175,6 +184,9 @@ class Model:
                 except ValueError:
                     continue
                 nums = {k: float(v) for k, v in got.items() if isinstance(v, (int, float, bool))}
+                odd = [k for k, v in nums.items() if not math.isfinite(v)]
+                if odd:
+                    raise Bad(f"the model printed a value that is not a number for {odd}: {' '.join(parts)}")
                 for k, v in vals.items():  # inputs can be named in "holds" and "expect"
                     if k in used and k not in nums and k not in ("seed", "trace") and isinstance(v, (int, float)):
                         nums[k] = float(v)
@@ -219,48 +231,87 @@ def summary(rows, spec):
     return out
 
 
-def verdict(runs, spec):
-    """The conclusion the model supports: the leading arm with ties, and whether the claim holds."""
+def verdict(runs, spec, by=None):
+    """The conclusion the model supports: the leading arm with ties, and whether the claim holds.
+    `by` keeps the yardstick (holds or metric) the same between verdicts that will be compared."""
     sums = {a: summary(r, spec) for a, r in runs.items()}
-    sign = -1 if spec.get("better", "higher") == "lower" else 1
-    by_rate = bool(spec.get("holds")) and "metric_first" not in spec and len({round(s["holds"], 9) for s in sums.values()}) > 1
-
-    def score(rows):
-        return [float(bool(evaluate(spec["holds"], r))) for r in rows] if by_rate else [sign * x for x in values(rows, spec["metric"])]
-    scores = {a: score(r) for a, r in runs.items()}
+    sign = -1 if spec.get("better") == "lower" else 1
+    if by is None:
+        by = "holds" if spec.get("holds") and len({round(s["holds"], 9) for s in sums.values()}) > 1 else "metric"
+    held = {a: [float(bool(evaluate(spec["holds"], r))) for r in rows] for a, rows in runs.items()} if spec.get("holds") else {}
+    vals = {a: values(rows, spec["metric"]) for a, rows in runs.items()}
+    scores = held if by == "holds" else {a: [sign * x for x in v] for a, v in vals.items()}
     top = max(scores, key=lambda a: st.mean(scores[a]))
+    pairs = max(1, len(scores) * (len(scores) - 1))
     ties = []
     for a, v in scores.items():
         d = [x - y for x, y in zip(scores[top], v)]
-        half = t95(len(d)) * st.stdev(d) / math.sqrt(len(d)) if len(d) > 1 else 0
-        if a != top and st.mean(d) <= half:
+        if a != top and st.mean(d) <= half_width(d, pairs):
             ties.append(a)
     need = spec.get("need", 0.95)
     claim = {a: s["holds"] >= need for a, s in sums.items()} if spec.get("holds") else {}
-    return {"best": top, "ties": ties, "judged_by": "holds" if by_rate else spec["metric"], "claim": claim, "arms": sums}
+    return {"best": top, "ties": ties, "judged_by": by, "claim": claim, "arms": sums, "_vals": vals, "_held": held, "_rows": runs}
+
+
+def half_width(d, looks=1):
+    """Half of a 95% interval for a mean of paired differences, widened when many arms are compared."""
+    n = len(d)
+    if n < 2:
+        return math.inf
+    wide = st.NormalDist().inv_cdf(1 - 0.025 / looks) / st.NormalDist().inv_cdf(0.975)
+    return t95(n) * wide * st.stdev(d) / math.sqrt(n)
+
+
+def public(v):
+    return v and {k: x for k, x in v.items() if not k.startswith("_")}
 
 
 # ---------- checks ----------
 
 def balance(rows, led):
-    """First row where stock change differs from in minus out."""
+    """Rows where the stock change differs from in minus out, plus a slow leak that only shows in the running total."""
     names = [led["stock"]] + led.get("in", []) + led.get("out", [])
     if not rows:
         raise Bad("the trace is empty")
     for n in names:
         if n not in rows[0]:
             raise Bad(f"trace has no column '{n}'; it has {list(rows[0])}")
-    label = list(rows[0])[0]
-    bad, prev = [], led.get("start")
+    first_col = list(rows[0])[0]
+    bad, prev, drift, slow = [], led.get("start"), 0.0, None
+
+    def entry(i, r, gap, **more):
+        e = {"row": i + 1}
+        if first_col not in ("row", "gap", "why"):
+            e[first_col] = r[first_col]
+        return {**e, "gap": round(gap, 6), **more}
     for i, r in enumerate(rows):
-        x = {n: float(r[n] or 0) for n in names}
+        try:
+            x = {n: float(r[n] or 0) for n in names}
+        except ValueError:
+            raise Bad(f"trace row {i + 1} has a value that is not a number: {[r[n] for n in names]}")
+        if not all(math.isfinite(v) for v in x.values()):
+            bad.append(entry(i, r, 0.0, why="a value is nan or infinite"))
+            break
         if prev is not None:
             gap = x[led["stock"]] - prev - sum(x[n] for n in led.get("in", [])) + sum(x[n] for n in led.get("out", []))
             size = max(1.0, abs(prev), *(abs(v) for v in x.values()))
-            if abs(gap) > led.get("tol", 1e-6) * size:
-                bad.append({"row": i + 1, label: r[label], "gap": round(gap, 6)})
+            room = max(led.get("tol", 1e-6) * size, led.get("tol_abs", 0))
+            drift += gap
+            if abs(gap) > room:
+                bad.append(entry(i, r, gap))
+            elif slow is None and not bad and abs(drift) > room * max(1.0, 0.1 * math.sqrt(i + 1)):
+                slow = entry(i, r, drift, why="each row is within tolerance but the running total is not")
         prev = x[led["stock"]]
-    return bad
+    return bad or ([slow] if slow else [])
+
+
+def rounding(rows, led):
+    """How far off a row can be only because the trace was written with few decimals."""
+    room = 0.0
+    for n in [led["stock"], led["stock"]] + led.get("in", []) + led.get("out", []):
+        places = max((len(r[n].split(".")[1]) for r in rows if r[n] and re.fullmatch(r"-?\d+\.\d+", r[n])), default=0)
+        room += 0.5 * 10 ** -places if 0 < places < 7 else 0
+    return room
 
 
 def read_csv(path):
@@ -271,25 +322,23 @@ def read_csv(path):
         raise Bad(f"cannot read the trace: {e}")
 
 
-def moved(a, b, tol):
-    gap = abs(a["mean"] - b["mean"])
-    noise = 4 * math.sqrt(a["sd"] ** 2 / a["n"] + b["sd"] ** 2 / b["n"])
-    return gap > max(tol * max(abs(a["mean"]), abs(b["mean"])), noise, 1e-12)
-
-
-def differs(old, new, tol, means=True):
-    """Reasons the conclusion of two verdicts is not the same; means=False ignores a mean that moved."""
+def differs(old, new, spec, means=True):
+    """Reasons the conclusions of two verdicts differ. Runs are paired by seed; means=False ignores a mean that moved."""
     why = []
     if old["best"] not in [new["best"]] + new["ties"] or new["best"] not in [old["best"]] + old["ties"]:
         why.append(f"best goes from {old['best']} to {new['best']}")
-    for a in old["claim"]:
-        if old["claim"][a] != new["claim"][a]:
-            x, y = old["arms"][a], new["arms"][a]
-            if x["holds95"][1] < y["holds95"][0] or y["holds95"][1] < x["holds95"][0]:
-                why.append(f"{label(a)}claim holds in {x['holds']:.0%} of runs, then {y['holds']:.0%}")
-    for a in old["arms"]:
-        if means and moved(old["arms"][a], new["arms"][a], tol):
-            why.append(f"{label(a)}mean goes from {old['arms'][a]['mean']:.4g} to {new['arms'][a]['mean']:.4g}")
+    for a in old["_held"]:
+        x, y = old["_held"][a], new["_held"][a]
+        lost, won = sum(p > q for p, q in zip(x, y)), sum(p < q for p, q in zip(x, y))
+        if abs(lost - won) > max(2 * math.sqrt(lost + won), 0.05 * len(x)):
+            why.append(f"{label(a)}claim holds in {st.mean(x):.0%} of runs, then {st.mean(y):.0%}")
+    for a in old["_vals"]:
+        x, y = old["_vals"][a], new["_vals"][a]
+        d = [p - q for p, q in zip(x, y)]
+        noise = 4 * st.stdev(d) / math.sqrt(len(d)) if len(d) > 1 else 0
+        room = max(spec.get("tol", 0.05) * max(abs(st.mean(x)), abs(st.mean(y))), spec.get("tol_abs", 0), noise, 1e-12)
+        if means and abs(st.mean(d)) > room:
+            why.append(f"{label(a)}mean goes from {st.mean(x):.4g} to {st.mean(y):.4g}")
     return why
 
 
@@ -306,13 +355,13 @@ def run_checks(spec, folder):
     spec = {k: v for k, v in spec.items() if not (k in SKIPPABLE and isinstance(v, str))}
     m = Model(spec, folder)
     arms, seeds = spec.get("arms") or [None], range(spec.get("first_seed", 1), spec.get("first_seed", 1) + spec.get("seeds", 30))
-    tol, res = spec.get("tol", 0.05), {}
+    res = {}
     began = time.time()
     m.run(arms[0], seeds[0])
     one = time.time() - began
     n = len(seeds)
     varied = sum(2 for _ in spec.get("steps") or []) + len((spec.get("order") or {}).get("values", [])) + 1
-    total = len(arms) * n * varied + len(arms) * (2 + 3 * bool(spec.get("trace_args")) + 3 * len(spec.get("extremes") or [])) + n * len(spec.get("known") or [])
+    total = len(arms) * n * varied + len(arms) * (2 + n * bool(spec.get("trace_args")) + 3 * len(spec.get("extremes") or [])) + n * len(spec.get("known") or [])
     guess = total * one * (1.5 if spec.get("steps") else 1) / WORKERS
     print(f"about {total} runs at {one:.2g} s each, roughly {guess:.0f} s" + ("; use --seeds 6 while drafting, or speed the model up" if guess > 60 else ""), file=sys.stderr, flush=True)
     base_runs = m.many(arms, seeds)
@@ -322,8 +371,9 @@ def run_checks(spec, folder):
     same = all(again[a] == base_runs[a][:2] for a in arms)
     res["repeat"] = {"pass": same, "says": "same seed, same result" if same else "the same seed gives different results: look for an unseeded generator, set or dict order, or the clock"}
 
-    spread = all(s["n"] >= 20 for s in base["arms"].values()) or all(s["sd"] == 0 for s in base["arms"].values())
-    fixed = all(r == rows[0] for rows in base_runs.values() for r in rows)
+    spread = len(seeds) >= 20
+    fixed = len(seeds) > 1 and all(r == rows[0] for rows in base_runs.values() for r in rows)
+    spread = spread or fixed
     res["seeds"] = {"pass": spread, "says": ("every seed gives the same number: the model has no randomness, or {seed} is not used" if fixed else f"{len(seeds)} seeds per arm") + ("" if spread else "; a draft, use 20 or more for an answer")}
 
     settled = base
@@ -335,11 +385,14 @@ def run_checks(spec, folder):
                 v = halve(s["value"], k, s.get("kind"))
                 if s.get("whole") and not isinstance(v, int):
                     break
-                levels.append((v, verdict(m.many(arms, seeds, **{s["param"]: v}), spec)))
+                levels.append((v, verdict(m.many(arms, seeds, **{s["param"]: v}), spec, base["judged_by"])))
             if len(levels) < 2:
                 raise Bad(f"step '{s['param']}' = {s['value']} cannot be halved as a whole number")
-            why = differs(base, levels[-1][1], tol)
-            still = differs(levels[-2][1], levels[-1][1], tol) if len(levels) > 2 else why
+            why = differs(base, levels[-1][1], spec)
+            still = differs(levels[-2][1], levels[-1][1], spec) if len(levels) > 2 else why
+            strip = [{a: [{k: x for k, x in row.items() if k != s["param"]} for row in rows] for a, rows in lev["_rows"].items()} for _, lev in levels]
+            if all(x == strip[0] for x in strip) and not s.get("same_ok"):
+                why = ["every run gives exactly the same output, so the setting may not be wired into the model; if that is right, say why in \"same_ok\""]
             if why:
                 ok, settled = False, levels[-1][1]
             parts.append({"param": s["param"], "tried": [v for v, _ in levels], "changed": why, "settled": not still,
@@ -354,13 +407,15 @@ def run_checks(spec, folder):
             raise Bad("\"ledgers\" and \"always\" need \"trace_args\", for example [\"--trace\", \"{trace}\"]")
         leaks, broken = [], []
         with tempfile.TemporaryDirectory() as tmp:
-            jobs = [(a, s, os.path.join(tmp, f"{i}.csv")) for i, (a, s) in enumerate((a, s) for a in arms for s in list(seeds)[:3])]
+            jobs = [(a, s, os.path.join(tmp, f"{i}.csv")) for i, (a, s) in enumerate((a, s) for a in arms for s in seeds)]
             with ThreadPoolExecutor(WORKERS) as ex:
                 list(ex.map(lambda j: m.run(j[0], j[1], trace=j[2]), jobs))
             for a, s, path in jobs:
                 rows = read_csv(path)
                 for led in spec.get("ledgers", []):
                     bad = balance(rows, led)
+                    if bad and "why" not in bad[0] and all(abs(b["gap"]) <= rounding(rows, led) for b in bad):
+                        bad[0]["why"] = "no more than the trace's rounding: write full precision, or set tol_abs on the ledger"
                     if bad:
                         leaks.append({"arm": a, "seed": s, "stock": led["stock"], "first": bad[0], "rows": len(bad), "total": round(sum(b["gap"] for b in bad), 4)})
                 for rule in spec.get("always", []):
@@ -370,8 +425,8 @@ def run_checks(spec, folder):
                             broken.append({"arm": a, "seed": s, "rule": rule, "row": j + 1, list(r)[0]: r[list(r)[0]]})
                             break
         if spec.get("ledgers"):
-            res["ledger"] = {"pass": not leaks, "says": "every total balances at every row" if not leaks else "LEAK: " + "; ".join(
-                f"{label(l['arm'])}seed {l['seed']}: {l['stock']} is off by {l['first']['gap']:+g} first at row {l['first']['row']} ({', '.join(f'{k} {v}' for k, v in l['first'].items() if k not in ('row', 'gap'))}), {l['rows']} rows, {l['total']:+g} in all" for l in leaks[:6]), "leaks": leaks}
+            res["ledger"] = {"pass": not leaks, "says": f"every total balances at every row ({len(jobs)} runs traced)" + "".join(f"; {x['stock']} row 1 not checked, no \"start\"" for x in spec["ledgers"] if "start" not in x) if not leaks else "LEAK: " + "; ".join(
+                f"{label(l['arm'])}seed {l['seed']}: {l['stock']} is off by {l['first']['gap']:+g} first at row {l['first']['row']} ({', '.join(f'{k} {v}' for k, v in l['first'].items() if k not in ('row', 'gap'))}), {l['rows']} row(s), {l['total']:+g} in all" for l in leaks[:6]), "leaks": leaks}
         if spec.get("always"):
             res["always"] = {"pass": not broken, "says": "row rules hold" if not broken else "; ".join(f"{label(b['arm'])}\"{b['rule']}\" breaks at row {b['row']} (seed {b['seed']})" for b in broken[:6])}
 
@@ -389,10 +444,10 @@ def run_checks(spec, folder):
         o, why, note = spec["order"], [], []
         decided = bool(base["claim"]) or len(arms) > 1  # otherwise the mean itself is the answer
         for v in o["values"]:
-            other = verdict(m.many(arms, seeds, **{o["param"]: v}), spec)
-            hard = differs(base, other, tol, means=not decided)
+            other = verdict(m.many(arms, seeds, **{o["param"]: v}), spec, base["judged_by"])
+            hard = differs(base, other, spec, means=not decided)
             why += [f"{o['param']}={v}: {w}" for w in hard]
-            note += [f"{o['param']}={v}: {w}" for w in differs(base, other, tol) if w not in hard]
+            note += [f"{o['param']}={v}: {w}" for w in differs(base, other, spec) if w not in hard]
         res["order"] = {"pass": not why, "says": ("the conclusion holds in every order" if not why else "the order agents act in changes the conclusion: " + "; ".join(why)) +
                         ("; numbers do move, so list the order as an assumption: " + "; ".join(note) if note else "")}
 
@@ -402,11 +457,12 @@ def run_checks(spec, folder):
             want = known_value(k["answer"], k["args"]) if "answer" in k else k["value"]
             v = values(m.many([k.get("arm", arms[0])], seeds, **k.get("set", {}))[k.get("arm", arms[0])], k["metric"])
             se = st.stdev(v) / math.sqrt(len(v)) if len(v) > 1 else 0
-            room = max(4 * se, k.get("tol", 0.01) * abs(want))
+            room = max(4 * se, k.get("tol", 0.01) * abs(want), k.get("tol_abs", 0))
             line = f"{k['metric']} {st.mean(v):.5g} against {want:.5g} ({k.get('answer', k.get('source', 'given'))}), allowed {room:.2g}"
-            if se and 4 * se > 0.25 * abs(want):
-                line += "; the runs are too noisy for this to mean much"
-            (good if abs(st.mean(v) - want) <= room else fails).append(line)
+            noisy = bool(se and want and 4 * se > 0.25 * abs(want))
+            if noisy:
+                line += "; too noisy to test, use longer runs or more seeds"
+            (good if abs(st.mean(v) - want) <= room and not noisy else fails).append(line)
         res["known"] = {"pass": not fails, "says": "; ".join(fails or good)}
 
     return m, base, settled, res
@@ -432,8 +488,12 @@ def load_spec(path):
     for need in ("question", "run", "metric"):
         if need not in spec:
             raise Bad(f"{p.name} needs \"{need}\"")
-    known = {"question", "run", "metric", "better", "holds", "need", "arms", "params", "seeds", "first_seed", "steps", "tol",
+    known = {"question", "run", "metric", "better", "holds", "need", "arms", "params", "seeds", "first_seed", "steps", "tol", "tol_abs",
              "trace_args", "ledgers", "always", "extremes", "order", "known", "assumptions", "files", "timeout"}
+    if spec.get("better", "higher") not in ("higher", "lower"):
+        raise Bad("\"better\" is \"higher\" or \"lower\"")
+    if spec.get("seeds", 30) < 1:
+        raise Bad("\"seeds\" must be 1 or more")
     odd = [k for k in spec if k not in known and not k.startswith("_")]
     if odd:
         raise Bad(f"{p.name} has unknown keys {odd}; known keys are {sorted(known)}")
@@ -455,7 +515,7 @@ def cmd_check(a):
     word = "DO NOT USE YET" if failed else ("CHECKS INCOMPLETE" if core else "PASSED THE CHECKS LISTED")
     hashes = {f: hashlib.sha256((folder / f).read_bytes()).hexdigest()[:16] for f in spec.get("files", []) if (folder / f).is_file()}
     rep = {"question": spec["question"], "verdict": word, "failed": failed, "checks": {c: res[c] for c in CHECKS if c in res}, "not_run": skipped,
-           "result": base, "result_at_smaller_step": settled if settled is not base else None, "assumptions": spec.get("assumptions", []),
+           "result": public(base), "result_at_smaller_step": public(settled) if settled is not base else None, "assumptions": spec.get("assumptions", []),
            "runs": m.runs, "seeds": spec.get("seeds", 30), "files": hashes, "python": sys.version.split()[0]}
     out = pathlib.Path(a.out) if a.out else folder
     out.mkdir(parents=True, exist_ok=True)
@@ -466,7 +526,7 @@ def cmd_check(a):
     many = len(base["arms"]) > 1
 
     def block(title, v):
-        lead = f"- Best: {v['best']}" + (f", not separable from {', '.join(map(str, v['ties']))}" if v["ties"] else "") + f" (judged by {v['judged_by']})"
+        lead = f"- Best: {v['best']}" + (f", not separable from {', '.join(map(str, v['ties']))}" if v["ties"] else "") + f" (judged by {spec['metric'] if v['judged_by'] == 'metric' else 'how often the claim holds'})"
         return ["", f"## {title}", ""] + ([lead] if many else []) + [f"- {x}" for x in say(v, spec)]
     lines += block("Result as the model stands", base)
     if settled is not base:
@@ -516,28 +576,34 @@ def cmd_sweep(a):
         over = dict(zip(grid, combo))
         rows.append((over, summary(m.many([arm], range(first, first + n), **over)[arm], spec)))
     need = spec.get("need", 0.95)
+    if a.largest and (not spec.get("holds") or a.largest not in grid):
+        raise Bad("--largest needs \"holds\" in the spec and the same name under --set")
     if a.largest:
-        if not spec.get("holds"):
-            raise Bad("--largest needs \"holds\" in the spec: what must stay true")
-        ok = [r for r in rows if r[1]["holds"] >= need]
-        order = sorted(ok, key=lambda r: r[0][a.largest], reverse=True)
+        order = sorted((x for x in rows if x[1]["holds"] >= need), key=lambda x: x[0][a.largest], reverse=True)
+    elif spec.get("holds"):
+        order = sorted((x for x in rows if x[1]["holds"] >= need), key=lambda x: sign * x[1]["mean"], reverse=True)
     else:
-        order = sorted(rows, key=lambda r: (r[1].get("holds", 0) >= need, sign * r[1]["mean"]), reverse=True)
+        order = sorted(rows, key=lambda x: sign * x[1]["mean"], reverse=True)[:5]
     pick, tried = None, []
-    for over, s in order[:5]:
+    for over, s in order:
         fresh = summary(m.many([arm], range(first + 100000, first + 100000 + 2 * n), **over)[arm], spec)
         tried.append({"set": over, "first": s, "fresh": fresh})
-        if "holds" not in fresh or fresh["holds"] >= need:
+        if spec.get("holds") and fresh["holds"] >= need:
             pick = tried[-1]
             break
+    if tried and not spec.get("holds"):  # the winner is the best on fresh seeds, not the luckiest on the first ones
+        pick = max(tried, key=lambda x: sign * x["fresh"]["mean"])
     out = {"question": spec["question"], "grid": [{"set": o, **{k: s[k] for k in ("mean", "sd", "p10", "min", "holds") if k in s}} for o, s in rows],
            "pick": pick, "tried_on_fresh_seeds": len(tried), "need": need if spec.get("holds") else None, "runs": m.runs}
     if a.json:
         pathlib.Path(a.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     for o, s in rows:
-        print(f"{o}  {spec['metric']} {s['mean']:.4g} (sd {s['sd']:.2g}, worst {s['min']:.4g})" + (f"  holds {s['holds']:.0%}" if "holds" in s else ""))
+        print(f"{o}  {spec['metric']} {s['mean']:.4g} (sd {s['sd']:.2g}, worst {s['max' if sign < 0 else 'min']:.4g})" + (f"  holds {s['holds']:.0%}" if "holds" in s else ""))
     if pick:
         f = pick["fresh"]
+        if pick["set"] != tried[0]["set"]:
+            t = tried[0]
+            print(f"{t['set']} looked best first ({t['first']['mean']:.4g}) but gave {t['fresh']['mean']:.4g} on fresh seeds")
         print(f"pick {pick['set']}: on {f['n']} fresh seeds {spec['metric']} {f['mean']:.4g}" + (f", holds {f['holds']:.1%} (needs {need:.0%})" if "holds" in f else ""))
         return 0
     print(f"no setting holds in {need:.0%} of runs" + (" once tried on fresh seeds" if tried else ""))
@@ -549,7 +615,11 @@ def cmd_known(a):
         for k, (_, d) in KNOWN.items():
             print(f"{k:14} {d}")
         return 0
-    print(json.dumps({"answer": a.name, "value": known_value(a.name, {k: float(v) for k, v in (x.split("=") for x in a.args)})}))
+    try:
+        args = {k: float(v) for k, v in (x.split("=") for x in a.args)}
+    except ValueError:
+        raise Bad(f"write each value as name=number; {a.name} takes {KNOWN[a.name][1] if a.name in KNOWN else '?'}")
+    print(json.dumps({"answer": a.name, "value": known_value(a.name, args)}))
     return 0
 
 

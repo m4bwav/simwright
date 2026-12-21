@@ -99,7 +99,7 @@ class Planted(unittest.TestCase):
         self.assertEqual(rep["checks"]["ledger"]["leaks"][0]["first"], {"row": 51, "day": "51", "gap": 24.0})
 
     def test_lucky_seed_is_a_tie(self):
-        code, rep, _ = self.check("seed", run="python outbreak.py --policy {arm} --seed {seed}", arms=["A", "B"], metric="infected", better="lower", steps="days", ledgers="none")
+        code, rep, _ = self.check("seed", run="python outbreak.py --policy {arm} --seed {seed}", arms=["A", "B"], metric="infected", better="lower", steps="a step is a day", ledgers="no stock")
         self.assertEqual(code, 0)
         self.assertEqual(len(rep["result"]["ties"]), 1)
 
@@ -118,6 +118,117 @@ class Planted(unittest.TestCase):
     def test_incomplete_is_said(self):
         code, rep, _ = self.check("seed", run="python outbreak.py --policy A --seed {seed}", metric="infected")
         self.assertEqual((code, rep["verdict"]), (0, "CHECKS INCOMPLETE"))
+
+
+class Critic(unittest.TestCase):
+    """One test per fault an independent review found in the first version."""
+
+    HEAD = "import sys,random,json\nseed=int(sys.argv[1]); dt=float(sys.argv[2]) if len(sys.argv)>2 else 1\nrng=random.Random(seed)\n"
+    DT = [{"param": "dt", "value": 1.0}]
+
+    def go(self, body, args="{seed} {dt}", verb=("check",), head=HEAD, **spec):
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / "m.py").write_text(head + body)
+            (t / "trust.json").write_text(json.dumps({"question": "q", "run": "python m.py " + args, "metric": "x", **spec}))
+            code, out, err = cli(verb[0], t / "trust.json", *verb[1:])
+            rep = json.loads((t / "report.json").read_text(encoding="utf-8")) if (t / "report.json").exists() else {}
+        self.assertNotIn("Traceback", err)
+        return code, rep, out + err
+
+    def test_collapsing_claim_fails_the_step(self):
+        code, rep, _ = self.go("print(json.dumps({'x':50+dt/100,'ok':int(seed<29 and dt==1)}))", holds="ok == 1", steps=self.DT)
+        self.assertEqual((code, rep["failed"]), (1, ["step"]))
+
+    def test_partial_collapse_fails_the_step(self):
+        rep = self.go("print(json.dumps({'x':50+dt/100,'ok':int(dt==1 or seed>5)}))", holds="ok == 1", steps=self.DT)[1]
+        self.assertEqual(rep["failed"], ["step"])
+
+    def test_paired_shift_is_not_hidden_by_noise(self):
+        rep = self.go("print(json.dumps({'x':117+rng.gauss(0,60)-(30 if dt<1 else 0)}))", steps=self.DT)[1]
+        self.assertEqual(rep["failed"], ["step"])
+
+    def test_step_given_twice_is_refused(self):
+        self.assertEqual(self.go("print(json.dumps({'x':dt}))", steps=self.DT, params={"dt": .25})[0], 2)
+
+    def test_ignored_step_is_flagged(self):
+        body = "print(json.dumps({'x':rng.random()}))"
+        self.assertEqual(self.go(body, steps=self.DT)[1]["failed"], ["step"])
+        self.assertEqual(self.go(body, steps=[{"param": "dt", "value": 1.0, "same_ok": "events only"}])[0], 0)
+
+    def test_nan_and_crash_are_refused(self):
+        self.assertEqual(self.go("print(json.dumps({'x':float('nan') if seed>5 else 1}))", "{seed}")[0], 2)
+        self.assertEqual(self.go("print(json.dumps({'x':1})); sys.exit(3)", "{seed}")[0], 2)
+
+    def test_one_seed_is_not_enough(self):
+        self.assertEqual(self.go("print(json.dumps({'x':rng.random()}))", "{seed}", ("check", "--seeds", "1"))[1]["failed"], ["seeds"])
+
+    def test_yardstick_stays_the_same(self):
+        body = "a=sys.argv[3]; print(json.dumps({'x':(100 if a=='A' else 90)+dt/100,'ok':int(not(a=='A' and dt<1 and seed==3))}))"
+        code, _, out = self.go(body, "{seed} {dt} {arm}", arms=["A", "B"], holds="ok == 1", steps=self.DT)
+        self.assertEqual(code, 0, out)
+
+    def test_equal_arms_rarely_flip(self):
+        rng, spec, flips = random.Random(5), {"metric": "x"}, 0
+        for _ in range(200):
+            v = [sw.verdict({a: [{"x": rng.gauss(0, 1)} for _ in range(30)] for a in "ABCDEFGH"}, spec) for _ in range(2)]
+            flips += any("best goes" in w for w in sw.differs(v[0], v[1], spec, means=False))
+        self.assertLess(flips, 16)
+
+    def test_leak_only_on_a_later_seed(self):
+        head = "import sys,json\nseed=int(sys.argv[1])\n"
+        body = ("f=10\nw=open(sys.argv[2],'w') if len(sys.argv)>2 else None\nif w: w.write('t,f,i\\n')\nfor k in range(9):\n"
+                " f+=1+(seed==17 and k==4)\n if w: w.write(f'{k},{f},1\\n')\nprint(json.dumps({'x':f}))")
+        code, _, out = self.go(body, "{seed}", head=head, trace_args=["{trace}"], ledgers=[{"stock": "f", "in": ["i"]}])
+        self.assertEqual(code, 1, out)
+        self.assertIn("seed 17: f is off by +1 first at row 5", out)
+
+    def test_missing_start_is_said(self):
+        head = "import sys,json\n"
+        body = "if len(sys.argv)>2: open(sys.argv[2],'w').write('t,f\\n1,5\\n2,5\\n')\nprint(json.dumps({'x':1}))"
+        self.assertIn("row 1 not checked", self.go(body, "{seed}", head=head, trace_args=["{trace}"], ledgers=[{"stock": "f"}])[2])
+
+    def test_slow_leak_on_a_large_stock(self):
+        rows = [{"t": str(i), "f": str(1e9 + 900 * i)} for i in range(1, 1001)]
+        self.assertIn("running total", sw.balance(rows, {"stock": "f", "start": 1e9})[0]["why"])
+
+    def test_float_noise_is_not_a_leak(self):
+        rng, f, rows = random.Random(1), 1000.0, []
+        for i in range(20000):
+            a, b = rng.random() * 50, rng.random() * 50
+            f += a
+            f -= b
+            rows.append({"t": str(i), "f": repr(f), "a": repr(a), "b": repr(b)})
+        self.assertEqual(sw.balance(rows, {"stock": "f", "in": ["a"], "out": ["b"], "start": 1000}), [])
+
+    def test_nan_stock_does_not_balance(self):
+        self.assertTrue(sw.balance([{"t": "1", "f": "nan"}], {"stock": "f", "start": 1}))
+
+    def test_better_is_checked(self):
+        self.assertEqual(self.go("print(json.dumps({'x':1}))", "{seed}", better="Lower")[0], 2)
+
+    def test_noisy_known_answer_does_not_pass(self):
+        rep = self.go("print(json.dumps({'x':rng.gauss(1,20)}))", "{seed}", known=[{"metric": "x", "value": 1, "source": "test"}])[1]
+        self.assertEqual(rep["failed"], ["known"])
+
+    def test_lucky_sweep_winner_is_dropped(self):
+        body = "q=int(sys.argv[2]); print(json.dumps({'x':(99.7 if seed<1000 else 10) if q==3 else 49.7}))"
+        out = self.go(body, "{seed} {q}", ("sweep", "--set", "q=1,2,3"), params={"q": 1})[2]
+        self.assertIn("looked best first", out)
+        self.assertNotIn("pick {'q': 3}", out)
+
+    def test_largest_looks_past_five(self):
+        body = "q=int(sys.argv[2]); print(json.dumps({'x':1 if seed<1000 or q<6 else 0}))"
+        grid = "q=" + ",".join(map(str, range(1, 13)))
+        out = self.go(body, "{seed} {q}", ("sweep", "--set", grid, "--largest", "q", "--seeds", "5"), params={"q": 1}, holds="x == 1")[2]
+        self.assertIn("pick {'q': 5}", out)
+
+    def test_bad_arithmetic_is_exit_2(self):
+        self.assertEqual(self.go("print(json.dumps({'x':0}))", "{seed}", holds="1/x > 0")[0], 2)
+        for args in (["logistic", "r=1", "k=1", "n0=0", "t=1"], ["queue_busy", "lam=5", "mu=1"], ["queue_wait", "lam=-1", "mu=1"], ["queue_wait", "lam"]):
+            code, _, err = cli("known", *args)
+            self.assertEqual(code, 2, args)
+            self.assertNotIn("Traceback", err)
 
 
 class Sweep(unittest.TestCase):
