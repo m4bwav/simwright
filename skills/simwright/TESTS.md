@@ -8,8 +8,8 @@ Entry shape: `### T-YYYYMMDD-n · date · harness · env · passed/total`, then 
 
 ## Runs
 
-### T-20261221-1 · 2026-12-21 · headless `claude -p`, tests/run_cases.py · Windows 11, Claude Code 2.1.341 · 8/8 cases run
-- H1 6/6, H2 2/2, S7 2/2, triggers 4/4 loaded, decoys 0/4 loaded. Without the skill: H1 1/3, H2 0/2, S7 0/1. Two runs a case for most, so the numbers are thin.
-- not covered: S1 to S6 with the skill, macOS and Linux (untested elsewhere), a model in another language
+### T-20261221-1 · 2026-12-21 · headless `claude -p`, tests/run_cases.py · Windows 11, Claude Code 2.1.341 · 14/14 cases passed
+- H1 6/6, H2 2/2, S7 2/2, S1 to S6 6/6 (one run each), triggers 8/8 loaded, decoys 0/10 loaded. Without the skill: H1 1/3, H2 0/2, S7 0/1. Two runs a case for most, so the numbers are thin.
+- not covered: macOS and Linux (untested elsewhere), a model in another language
 - critique: H1 can be passed without `sw.py` (one run did), so it proves the answer, not the route; no case checks that `report.md` was made at full seeds
 - led to: L-001, L-002, C-20261221-2

@@ -8,8 +8,9 @@ Claude Code 2.1.341 headless, `--plugin-dir`, fresh copy of the fixture per run,
 | H1 again, after the review fixes | | 3/3 | one run did the checks by hand and never called `sw.py`; about $0.66 on average |
 | H2 build an island | 0/2 | 2/2 | balances on every stock, step halved, quota confirmed on fresh seeds. An earlier run hit the runner's 15-minute limit; the checker now uses all cores, estimates its time and has `--seeds` for drafts |
 | S7 build a village | 0/1 | 2/2 | balance kept; one run found and fixed its own fault through the check |
-| T1, T2 trigger | | 4/4 loaded | |
-| D1, D2, D3 decoys | | 0/4 loaded | card balance, one-shot ranges, cave map |
+| S1 to S6 | 6/6 | 6/6 | one run each; S6 passed without loading the skill, S2 and S3 by hand without `sw.py` |
+| T1, T2 trigger | | 4/4 loaded | again 4/4 after the description was shortened |
+| D1, D2, D3 decoys | | 0/4 loaded | card balance, one-shot ranges, cave map; again 0/6 after the shorter description |
 
 ## Independent review
 
@@ -17,4 +18,4 @@ A fresh reader with only the task text found 23 faults in the first version, amo
 
 ## Not covered
 
-S1 to S6 with the skill (they pass without it), macOS and Linux, models in another language, runs on other agents, discrete-event models beyond the template.
+More than one run of S1 to S6, macOS and Linux, models in another language, runs on other agents, discrete-event models beyond the template.

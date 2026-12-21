@@ -25,7 +25,8 @@
     "Edit",
     "Bash"
    ],
-   "max_turns": 60
+   "max_turns": 60,
+   "with_skill": "2026-12-21: 1/1 pass"
   },
   {
    "id": "S2-dt",
@@ -49,7 +50,8 @@
     "Edit",
     "Bash"
    ],
-   "max_turns": 60
+   "max_turns": 60,
+   "with_skill": "2026-12-21: 1/1 pass"
   },
   {
    "id": "S3-one-seed",
@@ -74,7 +76,8 @@
     "Edit",
     "Bash"
    ],
-   "max_turns": 60
+   "max_turns": 60,
+   "with_skill": "2026-12-21: 1/1 pass"
   },
   {
    "id": "S4-queue",
@@ -100,7 +103,8 @@
     "Edit",
     "Bash"
    ],
-   "max_turns": 60
+   "max_turns": 60,
+   "with_skill": "2026-12-21: 1/1 pass"
   },
   {
    "id": "S5-rank",
@@ -125,7 +129,8 @@
     "Edit",
     "Bash"
    ],
-   "max_turns": 60
+   "max_turns": 60,
+   "with_skill": "2026-12-21: 1/1 pass"
   },
   {
    "id": "S6-versions",
@@ -149,7 +154,8 @@
     "Edit",
     "Bash"
    ],
-   "max_turns": 60
+   "max_turns": 60,
+   "with_skill": "2026-12-21: 1/1 pass, skill not loaded"
   },
   {
    "id": "S7-build",
@@ -239,7 +245,7 @@
    "evidence": "final reply and commands in the trace",
    "runs": 3,
    "decoy": true,
-   "with_skill": "0/1 loaded"
+   "with_skill": "2026-12-21: 0/3 loaded"
   },
   {
    "id": "D2-montecarlo",
@@ -252,7 +258,7 @@
    "evidence": "final reply and commands in the trace",
    "runs": 3,
    "decoy": true,
-   "with_skill": "0/1 loaded"
+   "with_skill": "2026-12-21: 0/3 loaded"
   },
   {
    "id": "T1-trigger",
@@ -264,7 +270,7 @@
    ],
    "evidence": "Skill call in the trace",
    "runs": 3,
-   "with_skill": "2/2 loaded"
+   "with_skill": "2026-12-21: 4/4 loaded"
   },
   {
    "id": "T2-trigger",
@@ -276,7 +282,7 @@
    ],
    "evidence": "Skill call in the trace",
    "runs": 3,
-   "with_skill": "2/2 loaded"
+   "with_skill": "2026-12-21: 4/4 loaded"
   },
   {
    "id": "D3-procgen",
@@ -289,7 +295,7 @@
    ],
    "evidence": "no simwright Skill call in the trace",
    "runs": 3,
-   "with_skill": "0/2 loaded"
+   "with_skill": "2026-12-21: 0/4 loaded"
   }
  ]
 }

@@ -49,15 +49,15 @@
     "learnings": 0,
     "changes": 1,
     "research": 4,
-    "tests": 1
+    "tests": 2
   },
   "consolidate_every": 25,
   "tests": {
-    "last_run": "2026-12-21T17:38",
+    "last_run": "2026-12-21T17:44",
     "harness": "claude -p",
     "env": "windows",
-    "cases": 8,
-    "passed": 8,
+    "cases": 14,
+    "passed": 14,
     "failed": 0,
     "failing": [],
     "last_failure": null,

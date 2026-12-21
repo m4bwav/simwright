@@ -1,7 +1,7 @@
 # simwright handoff
 
-Status: released privately; waiting on the owner for the public ruling and the name.
-Version: 0.1.0. Next work: first real use, then the ideas below.
+Status: 0.1.0 released privately (2026-12-21); public release and final name are undecided.
+Next work: first real use, then the ideas below.
 
 - Before relying on "passes its tests", rerun `python -m unittest discover -s tests` (about a minute).
 - Untested since: macOS and Linux; a model that is not Python.
