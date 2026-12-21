@@ -1,0 +1,70 @@
+# Method
+
+## Pick the kind
+
+| The question is about | Kind | Time moves |
+|---|---|---|
+| individuals who differ, meet, starve or compete | `agents` | fixed step |
+| amounts and rates: stock, money, disease shares, predator and prey totals | `flows` | small step, Runge-Kutta 4 |
+| waiting, servers, machines, breakdowns | `events` | jumps to the next event |
+| movement and springs | `flows`, velocity updated before position | small fixed step |
+
+Mix them only when the question needs it. Before the first run, write down two to four patterns the model should show (when hunger starts, which season is worst) and compare afterwards.
+
+## Expose a hidden step
+
+A part updated every N days by a formula is an Euler step of N days. To make it settable in the copy:
+
+- Rate or growth: `x += dt / N * change_per_N` on every small step, recomputing `change_per_N` each time. Move everything that acts on that stock (growth and hunting) to the same small step.
+- Chance: `p` per N days becomes `1 - (1 - p) ** (dt / N)`.
+- Share lost: `x *= (1 - share) ** (dt / N)`.
+- Random weather: draw it per day or year, never per step, or a smaller step changes the weather as well.
+- Sub-step counts (`STEPS_PER_DAY = 24`): add `"kind": "per"` to the entry so the check doubles the number. Whole-number settings: add `"whole": true`.
+
+A step is only a real event, not an approximation, when the thing happens at that moment: a monthly boat, a yearly tax. Say so in the assumptions and leave it alone. When you cannot tell which it is, report the answer both ways and ask.
+
+A smaller step should settle: the report shows three sizes. If the smallest still moves, keep halving, or use Runge-Kutta. The balance can be perfect at a bad step, so neither check replaces the other.
+
+## trust.json
+
+| Key | Meaning |
+|---|---|
+| `question`, `run`, `metric` | needed. `run` holds `{seed}` and any `{name}` from `params`, `steps` or `arm` |
+| `better`, `holds`, `need` | `higher` or `lower`; an expression that must be true at the end of a run; the share of runs that must meet it (0.95) |
+| `arms` | the options compared, passed as `{arm}`; seeds are matched between them |
+| `steps` | `[{"param": "dt", "value": 1.0}]`, halved twice |
+| `trace_args`, `ledgers` | `["--trace", "{trace}"]`; each ledger has `stock`, `in`, `out`, `start` (the value before the first row) |
+| `always`, `extremes`, `order`, `known` | row rules; `{"set": {...}, "expect": "..."}`; `{"param": "order", "values": [...]}`; `{"metric", "answer", "args", "set"}` or a `value` with its `source` |
+| `seeds`, `tol` | 30 runs per arm; a mean may move 5% between steps |
+| `assumptions`, `files` | printed in the report; hashed |
+
+## Randomness
+
+One generator per purpose. In agent models draw by key (`seed | agent | step | decision`), as the agents template does, so that changing one rule does not reshuffle everyone's luck; in a test on foragers this cut the noise in a comparison from 6.0 to 3.6 (independent seeds: 10.4) but ran about 7 times slower. Intervals come from separate runs, never from the steps of one run.
+
+## Assumptions to write down
+
+Who acts first and whether changes are immediate; ties (`>` or `>=`); what a dead agent leaves behind; whether a shortage is shared or first come, first served; the unit of time of every rate; what stops the run.
+
+## Games
+
+Advance the economy in fixed ticks, never by frame time, or the result depends on the frame rate. A headless build that prints one JSON line per run can be checked like any other model.
+
+## Which settings matter most
+
+Screen with Morris: scale each of k settings to 0..1, walk r random paths (4 to 10) changing one at a time by a step d, effect = (new - old) / d. Mean of the absolute effects ranks them; a large spread means the effect depends on the others. Cost r(k + 1) runs. For variance shares use SALib.
+
+## When to move to a library
+
+When the runs and seeds you need no longer finish in the time you have (give the measured seconds per run), or the model needs space, networks, shared resources or collisions. No published size limit was found. Check the current version first; these were read on 2026-12-21:
+
+- Mesa 3.5.5 (agents, grids, networks; Apache-2.0; Python 3.12+). Version 4 changes how seeds are passed, so pin a version.
+- SimPy 4.1.2 (processes that wait for, share or interrupt resources; MIT)
+- PySD 3.15.0 (runs Vensim and XMILE stock-and-flow models; MIT)
+- NetLogo 7.0.4 (teaching, or repeating a published NetLogo model; GPL-2.0)
+- SALib 1.6.0 (Sobol indices with intervals; MIT)
+- Rapier (rigid bodies; Apache-2.0; same result on every platform only with its feature switched on)
+
+`SW check` still works on a model built with any of them.
+
+Sources, read: Grimm and others 2020 (ODD protocol), Law 2020 (replications), Zagonel and Corbet 2006 (system dynamics tests, after Sterman), Klein and others 2024 (keyed draws), "Fix Your Timestep" (Gaffer On Games). Details and links: [../RESEARCH.md](../RESEARCH.md).

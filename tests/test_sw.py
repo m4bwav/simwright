@@ -1,0 +1,135 @@
+import json, math, pathlib, random, subprocess, sys, tempfile, unittest
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+SCRIPTS = ROOT / "skills" / "simwright" / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import sw  # noqa: E402
+
+FIX = ROOT / "tests" / "fixtures"
+
+
+def cli(*args):
+    r = subprocess.run([sys.executable, str(SCRIPTS / "sw.py"), *map(str, args)], capture_output=True, text=True, encoding="utf-8")
+    return r.returncode, r.stdout, r.stderr
+
+
+class Known(unittest.TestCase):
+    def test_published_values(self):
+        for name, args, want in [("queue_wait", dict(lam=.5, mu=1), 1), ("queue_wait", dict(lam=1.5, mu=1, c=2), 1.285714), ("queue_length", dict(lam=2, mu=1, c=3), .888889),
+                                 ("logistic", dict(r=.5, k=1000, n0=10, t=10), 599.8596), ("sir_final", dict(r0=2), .796812), ("lotka_period", dict(a=2 / 3, g=1), 7.695299),
+                                 ("lotka_v", dict(a=2 / 3, b=4 / 3, g=1, d=1, x=1, y=1), 2.333333), ("extinct", dict(b=1, d=.5, n0=3), .125)]:
+            self.assertAlmostEqual(sw.known_value(name, args), want, places=4, msg=name)
+
+    def test_unstable_queue_refused(self):
+        with self.assertRaises(sw.Bad):
+            sw.known_value("queue_wait", dict(lam=2, mu=1))
+
+
+class Expressions(unittest.TestCase):
+    def test_values(self):
+        self.assertTrue(sw.evaluate("a >= 3 and not b", {"a": 3, "b": 0}))
+        self.assertEqual(sw.evaluate("2*a - 1", {"a": 3}), 5)
+
+    def test_code_refused(self):
+        for bad in ("__import__('os')", "a.b", "[1]", "(lambda: 1)()"):
+            with self.assertRaises(sw.Bad):
+                sw.evaluate(bad, {"a": 1})
+
+
+class Ledger(unittest.TestCase):
+    LED = {"stock": "food", "in": ["got"], "out": ["ate"], "start": 10}
+
+    def rows(self, leaks=()):
+        food, out = 10.0, []
+        for i in range(1, 21):
+            food += 3 - 2 + dict(leaks).get(i, 0)
+            out.append({"day": str(i), "food": str(food), "got": "3", "ate": "2"})
+        return out
+
+    def test_clean(self):
+        self.assertEqual(sw.balance(self.rows(), self.LED), [])
+
+    def test_names_the_step(self):
+        self.assertEqual(sw.balance(self.rows([(7, 5)]), self.LED), [{"row": 7, "day": "7", "gap": 5.0}])
+
+    def test_leak_that_cancels_is_still_found(self):
+        self.assertEqual([b["row"] for b in sw.balance(self.rows([(7, 5), (12, -5)]), self.LED)], [7, 12])
+
+    def test_first_row_checked_only_with_a_start(self):
+        led = {k: v for k, v in self.LED.items() if k != "start"}
+        self.assertEqual(sw.balance(self.rows([(1, 5)]), led), [])
+        self.assertEqual(len(sw.balance(self.rows([(1, 5)]), self.LED)), 1)
+
+
+class Templates(unittest.TestCase):
+    def test_each_kind_passes_its_own_checks(self):
+        for kind in ("agents", "flows", "events"):
+            with self.subTest(kind), tempfile.TemporaryDirectory() as t:
+                self.assertEqual(cli("new", t, "--kind", kind)[0], 0)
+                code, out, err = cli("check", pathlib.Path(t) / "trust.json")
+                self.assertEqual(code, 0, out + err)
+                self.assertIn("PASSED THE CHECKS LISTED", out)
+                self.assertEqual(cli("new", t, "--kind", kind)[0], 2, "must not overwrite")
+
+
+class Planted(unittest.TestCase):
+    """The faults the plugin exists for."""
+
+    def check(self, folder, **spec):
+        with tempfile.TemporaryDirectory() as t:
+            p = FIX / folder / "_trust_test.json"
+            p.write_text(json.dumps({"question": "q", "seeds": 20, **spec}))
+            try:
+                code, out, err = cli("check", p, "--out", t)
+                rep = json.loads((pathlib.Path(t) / "report.json").read_text(encoding="utf-8")) if code != 2 else {}
+            finally:
+                p.unlink()
+        return code, rep, err
+
+    def test_step_that_flips_the_answer(self):
+        code, rep, _ = self.check("dt", run="python fishery.py --dt {dt} --years 60 --harvest {h} --floor {seed}", params={"h": .3}, first_seed=140, metric="fish", holds="survives == 1", steps=[{"param": "dt", "value": 1.0}])
+        self.assertEqual((code, rep["failed"]), (1, ["step"]))
+        self.assertIn("UNRELIABLE", rep["checks"]["step"]["says"])
+        self.assertGreater(rep["result_at_smaller_step"]["arms"]["null"]["holds"], .99)
+
+    def test_leak_is_named(self):
+        code, rep, _ = self.check("leak", run="python colony.py --seed {seed}", metric="survivors", trace_args=["--trace", "{trace}"],
+                                  ledgers=[{"stock": "store", "in": ["harvested"], "out": ["eaten", "spoiled"], "start": 120}])
+        self.assertEqual((code, rep["failed"]), (1, ["ledger"]))
+        self.assertEqual(rep["checks"]["ledger"]["leaks"][0]["first"], {"row": 51, "day": "51", "gap": 24.0})
+
+    def test_lucky_seed_is_a_tie(self):
+        code, rep, _ = self.check("seed", run="python outbreak.py --policy {arm} --seed {seed}", arms=["A", "B"], metric="infected", better="lower", steps="days", ledgers="none")
+        self.assertEqual(code, 0)
+        self.assertEqual(len(rep["result"]["ties"]), 1)
+
+    def test_too_few_seeds(self):
+        code, rep, _ = self.check("seed", run="python outbreak.py --policy A --seed {seed}", metric="infected", seeds=3)
+        self.assertEqual((code, rep["failed"]), (1, ["seeds"]))
+
+    def test_refusals(self):
+        for spec, word in [(dict(run="python outbreak.py", metric="infected"), "seed"), (dict(run="python outbreak.py --seed {seed}", metric="nope"), "nope"),
+                           (dict(run="python outbreak.py --seed {seed}", metric="infected", steps=[{"param": "dt", "value": 1}]), "dt"),
+                           (dict(run="python outbreak.py --seed {seed}", metric="infected", ledger=[]), "unknown")]:
+            code, _, err = self.check("seed", **spec)
+            self.assertEqual(code, 2, err)
+            self.assertIn(word, err)
+
+    def test_incomplete_is_said(self):
+        code, rep, _ = self.check("seed", run="python outbreak.py --policy A --seed {seed}", metric="infected")
+        self.assertEqual((code, rep["verdict"]), (0, "CHECKS INCOMPLETE"))
+
+
+class Sweep(unittest.TestCase):
+    def test_largest_that_holds_on_fresh_seeds(self):
+        with tempfile.TemporaryDirectory() as t:
+            (pathlib.Path(t) / "m.py").write_text("import sys,random,json\nq,s=float(sys.argv[1]),sys.argv[2]\nprint(json.dumps({'left':100-q+random.Random(s).gauss(0,5)}))")
+            (pathlib.Path(t) / "trust.json").write_text(json.dumps(dict(question="q", run="python m.py {q} {seed}", metric="left", holds="left > 0", params={"q": 1})))
+            code, out, err = cli("sweep", pathlib.Path(t) / "trust.json", "--set", "q=50,80,100,110", "--largest", "q")
+            self.assertEqual(code, 0, err)
+            self.assertIn("pick {'q': 80}", out)
+            self.assertEqual(cli("sweep", pathlib.Path(t) / "trust.json", "--set", "q=100,110", "--largest", "q")[0], 1)
+
+
+if __name__ == "__main__":
+    unittest.main()

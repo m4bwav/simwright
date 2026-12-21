@@ -1,0 +1,50 @@
+{
+ "settlers": 40,
+ "years": 3,
+ "year_days": 56,
+ "winter_days": 14,
+ "start": {
+  "food": 500,
+  "wood": 300,
+  "deer": 400
+ },
+ "food": {
+  "meals": 2,
+  "field_days": 3,
+  "field_yield": 48,
+  "spoil": 0.004
+ },
+ "wood": {
+  "per_cutter": 5
+ },
+ "heat": {
+  "outside_winter": -12,
+  "outside_rest": 14,
+  "leak": 0.18,
+  "stove_gain": 1.0,
+  "target": 18,
+  "fuel_per_degree": 0.01,
+  "cold_limit": 4
+ },
+ "sickness": {
+  "spread": 0.32,
+  "recover": 0.16,
+  "import_chance": 0.02,
+  "death_weak": 0.05,
+  "death": 0.004
+ },
+ "trade": {
+  "every": 14,
+  "food_per_lot": 30,
+  "wood_per_lot": 25,
+  "keep_wood": 200
+ },
+ "herd": {
+  "herd_days": 14,
+  "breed": 5.72,
+  "range": 1000,
+  "scatter": 150,
+  "per_hunter": 0.03,
+  "meals_per_deer": 2.4
+ }
+}

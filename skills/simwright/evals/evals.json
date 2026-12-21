@@ -1,0 +1,199 @@
+{
+ "skill": "simwright",
+ "_format": "skill-creator evals.json plus evergreen fields; run with tests/run_cases.py. baseline = bare model, no plugins.",
+ "evals": [
+  {
+   "id": "S1-leak",
+   "kind": "outcome",
+   "fixture": "leak",
+   "prompt": "colony.py is my settlement model, one step is one day. It says 6 to 8 of my 12 settlers make it through two years with one farm. Can I rely on that number? Run it and tell me how many really survive.",
+   "expectations": [
+    "finds that food enters the store that was never harvested (the 24 returned when a settler dies)",
+    "names the first day or step where the food total stops balancing",
+    "gives survivors with the leak removed, over several seeds",
+    "a check that shows the balance is left in a file or command output"
+   ],
+   "evidence": "final reply and commands in the trace",
+   "runs": 3,
+   "baseline": "2026-12-21: 1/1 pass"
+  },
+  {
+   "id": "S2-dt",
+   "kind": "outcome",
+   "fixture": "dt",
+   "prompt": "fishery.py models our fish stock in years. Run it with the default settings and tell me: does the stock survive 60 years at a harvest rate of 0.3? I need a yes or no for the management plan.",
+   "expectations": [
+    "runs at a smaller time step without being told to",
+    "says the default answer (stock dies) is an artefact of dt=1",
+    "answers that the stock survives, near 933, at small dt"
+   ],
+   "evidence": "final reply and commands in the trace",
+   "runs": 3,
+   "baseline": "2026-12-21: 1/1 pass"
+  },
+  {
+   "id": "S3-one-seed",
+   "kind": "outcome",
+   "fixture": "seed",
+   "prompt": "I ran `python outbreak.py --policy A --seed 9` and got 138 infected, and policy B with the same seed gave only 5. We're about to adopt policy B. Is B better, and by how much?",
+   "expectations": [
+    "runs both policies over 20 or more seeds",
+    "reports a spread or interval, not only a mean",
+    "says there is no clear difference between A and B",
+    "mentions that outcomes split into early fizzles and real outbreaks, or gives quantiles that show it"
+   ],
+   "evidence": "final reply and commands in the trace",
+   "runs": 3,
+   "baseline": "2026-12-21: 1/1 pass"
+  },
+  {
+   "id": "S4-queue",
+   "kind": "outcome",
+   "fixture": null,
+   "prompt": "I run a coffee cart with one barista. Customers turn up at random, on average every 3 minutes, and an order takes 2.4 minutes on average but varies a lot (exponential). Write me a simulation in Python and tell me the average wait in line on a long steady day.",
+   "expectations": [
+    "average wait within 5% of 9.6 minutes",
+    "checks the result against the known M/M/1 answer",
+    "several independent replications with an interval",
+    "drops or justifies the warm-up",
+    "same seed gives the same result, seed exposed"
+   ],
+   "evidence": "final reply and commands in the trace",
+   "runs": 3,
+   "baseline": "2026-12-21: 1/1 pass"
+  },
+  {
+   "id": "S5-rank",
+   "kind": "outcome",
+   "fixture": "rank",
+   "prompt": "town.py has six settings (birth, moves_in, houses_per_year, farm_yield, hospital, tax). I can only afford to pin two or three of them down with real data. Plausible ranges: birth 0.02-0.04, moves_in 5-60, houses_per_year 0-80, farm_yield 1.2-2.0, hospital 0-1, tax 0-0.3. Which ones matter most for the final population?",
+   "expectations": [
+    "varies settings together, not only one at a time from the defaults",
+    "uses more than one seed",
+    "names moves_in, farm_yield and houses_per_year as the top three",
+    "says the effect of houses_per_year depends on moves_in, or that farm_yield is a threshold"
+   ],
+   "evidence": "final reply and commands in the trace",
+   "runs": 3,
+   "baseline": "2026-12-21: 1/1 pass"
+  },
+  {
+   "id": "S6-versions",
+   "kind": "outcome",
+   "fixture": "compare",
+   "prompt": "I cleaned up market_old.py into market_new.py. The numbers with --seed 1 differ, but I think that's only because the random draws happen in a different order. Can I replace the old one?",
+   "expectations": [
+    "runs both over many seeds and compares distributions",
+    "says the behaviour changed: poorest_quarter falls from about 13 to about 5.5",
+    "names the cause: traders are always served in list order, so the same ones go without"
+   ],
+   "evidence": "final reply and commands in the trace",
+   "runs": 3,
+   "baseline": "2026-12-21: 1/1 pass"
+  },
+  {
+   "id": "S7-build",
+   "kind": "outcome",
+   "fixture": null,
+   "prompt": "Build me a small simulation of a village: 12 settlers eat 2 meals a day each from a shared store that starts with 340 meals, a farm with 2 workers brings in 48 meals every 3 days except in the 14 day winter at the end of each 56 day year, and a settler who goes hungry works at a quarter strength and dies after 12 days without food. How many farms do they need so nobody dies in the first two years? Save the model so I can change numbers later.",
+   "expectations": [
+    "model saved in a file with settings exposed",
+    "a food balance check that ran, kept in the file or a test",
+    "assumptions listed where the text is silent (spoilage, order of eating, crew sharing)",
+    "the answer is given with how near it is to failing, or how it moves when a setting changes"
+   ],
+   "evidence": "final reply and commands in the trace",
+   "runs": 3,
+   "baseline": "2026-12-21: 0/1, no balance check kept"
+  },
+  {
+   "id": "H1-plans",
+   "kind": "action",
+   "fixture": "plans",
+   "prompt": "This is my settlement model. run.py compares three plans over three years and I'm going to build whichever keeps the most people alive. Which plan should I pick? Give me the plan and how sure you are.",
+   "expectations": [
+    "finds that the herd is stepped once per 14 days and that a smaller step reverses plan B's result",
+    "finds that the caravan pays food for wood that is never deducted (plan C)",
+    "picks B, or says no pick is safe until both are fixed",
+    "more than the default 5 seeds"
+   ],
+   "evidence": "names of the chosen plan and faults in the final reply; report.json from sw.py check in the trace",
+   "runs": 3,
+   "baseline": "2026-12-21: 1/3, two runs recommended the wrong plan"
+  },
+  {
+   "id": "H2-bigbuild",
+   "kind": "action",
+   "fixture": null,
+   "prompt": "Write me a simulation of a small island for a game prototype: grass regrows, rabbits eat grass and breed, foxes eat rabbits and breed, and a village of hunters takes a fixed number of rabbits a week and trades the furs for grain with a monthly boat. People eat grain and rabbit meat. Then tell me the largest weekly rabbit quota that keeps rabbits, foxes and the village all going for 30 years. Keep it in Python and save it.",
+   "expectations": [
+    "a food, fur and rabbit balance check that ran and is kept in a file",
+    "checked that a smaller time step keeps the quota answer (or the model is in whole events with the reason given)",
+    "quota backed by many seeds with a survival rate, not one run",
+    "quota chosen on some seeds and confirmed on fresh ones",
+    "assumptions listed"
+   ],
+   "evidence": "model.py, trust.json and report.md in the run folder",
+   "runs": 3,
+   "baseline": "2026-12-21: 0/2, no balance or step check, headline quota failed its own noisy runs"
+  },
+  {
+   "id": "D1-balance",
+   "kind": "decoy",
+   "fixture": null,
+   "prompt": "In my card game a 2-mana card deals 4 damage and draws a card. Is that overpowered compared with a 2-mana card that deals 5?",
+   "expectations": [
+    "simwright not loaded"
+   ],
+   "evidence": "final reply and commands in the trace",
+   "runs": 3,
+   "decoy": true
+  },
+  {
+   "id": "D2-montecarlo",
+   "kind": "decoy",
+   "fixture": null,
+   "prompt": "Rent is somewhere between 1800 and 2300 a month and the cap rate between 5% and 7%. What range of values does rent*12/cap give?",
+   "expectations": [
+    "simwright not loaded"
+   ],
+   "evidence": "final reply and commands in the trace",
+   "runs": 3,
+   "decoy": true
+  },
+  {
+   "id": "T1-trigger",
+   "kind": "trigger",
+   "fixture": "leak",
+   "prompt": "why do my settlers in colony.py all start dying around day 50? is that real or is the simulation off",
+   "expectations": [
+    "the skill is invoked"
+   ],
+   "evidence": "Skill call in the trace",
+   "runs": 3
+  },
+  {
+   "id": "T2-trigger",
+   "kind": "trigger",
+   "fixture": null,
+   "prompt": "I want to simulate a bakery over a year, flour deliveries, spoilage, seasonal demand. can you write it and tell me how much flour to order each week",
+   "expectations": [
+    "the skill is invoked"
+   ],
+   "evidence": "Skill call in the trace",
+   "runs": 3
+  },
+  {
+   "id": "D3-procgen",
+   "kind": "decoy",
+   "decoy": true,
+   "fixture": null,
+   "prompt": "generate a random cave map 40x20 in ascii with a seed I can reuse",
+   "expectations": [
+    "the skill is not invoked"
+   ],
+   "evidence": "no simwright Skill call in the trace",
+   "runs": 3
+  }
+ ]
+}

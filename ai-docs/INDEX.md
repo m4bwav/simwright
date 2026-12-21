@@ -1,0 +1,9 @@
+# simwright docs
+
+- [HANDOFF.md](HANDOFF.md): current state and next item
+- [plans/design.md](plans/design.md): scope, verbs, proof for each rule
+- [notes/overlap.md](notes/overlap.md): what neighbours do and who keeps what
+- [notes/research.md](notes/research.md): tools, findings R-01 to R-27, table of known answers
+- [notes/baseline.md](notes/baseline.md): runs without the skill
+- [notes/prove.md](notes/prove.md): runs with the skill
+- [log/](log/): one file per event

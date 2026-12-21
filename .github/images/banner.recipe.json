@@ -1,0 +1,14 @@
+{
+ "simwright": "banner",
+ "model": "Z-Image Turbo (z_image_turbo_bf16)",
+ "prompt": "Wide cinematic banner of a tabletop miniature village inside a large glass dome on a wooden workbench: tiny farms, a pond with fish, a small deer herd at a wood, three brass dials and a balance scale beside the dome, soft morning light, deep navy shadows and warm coral highlights, painterly detailed illustration, calm composition with empty space on the left, no lettering, no text, no numbers, no logos",
+ "seed": 72002,
+ "candidates": [
+  72001,
+  72002
+ ],
+ "size": [
+  1536,
+  640
+ ]
+}

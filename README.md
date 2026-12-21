@@ -1,0 +1,56 @@
+# simwright
+
+![A miniature village under a glass dome beside a brass balance](.github/images/banner.jpg)
+
+An agent plugin for simulations of things that change over time: settlements, ecosystems, epidemics, queues, fish stocks. It checks whether the answer holds before you act on it, and it starts new models that carry their own checks.
+
+Most wrong simulations run without an error and look plausible. Two faults cause a lot of them, and both are easy to miss:
+
+- **A step that is too big.** A deer herd updated once a fortnight can overshoot and die on paper while the real one thrives.
+- **Something from nothing.** Food, money or people appear in a corner of the code and quietly keep everyone alive.
+
+## Install
+
+Claude Code:
+
+```
+claude plugin marketplace add m4bwav/simwright
+claude plugin install simwright@simwright
+```
+
+Other agents (Copilot, Codex, Cursor, Gemini CLI): copy `skills/simwright` into the agent's skills folder.
+
+Python 3.9 or later. `sw.py` uses the standard library only. Your model can be in any language, as long as it prints a line of JSON.
+
+## Quick start
+
+Ask "which plan does my model favour?", "can I trust this simulation?" or "simulate a bakery over a year". Or run it yourself:
+
+```
+python skills/simwright/scripts/sw.py new village --kind agents
+python skills/simwright/scripts/sw.py check village/trust.json
+```
+
+`new` writes `model.py` and `trust.json`. `check` runs the model under every check that `trust.json` declares and writes `report.md`, which also lists the checks that did not run.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `new DIR --kind agents\|flows\|events` | a one-file model whose step, seed and trace are settable, plus checks that pass |
+| `check trust.json` | same seed repeats, smaller steps, balance at every row, row rules, extreme inputs, acting order, known answers, spread over seeds |
+| `ledger trace.csv --stock food --in grown --out eaten` | the first row where a total stops balancing |
+| `sweep trust.json --set quota=10,20,30 --largest quota` | tries settings over many seeds, confirms the pick on fresh ones |
+| `known` | the analytic answers a model can be tested against, such as queue waits and epidemic sizes |
+
+## Evidence
+
+@@EVIDENCE@@
+
+## What it is not for
+
+Whether a game is fun or a card is fair, generating maps or creatures, one-shot Monte Carlo over ranges, fitting data, or machine learning experiments. A pass means the listed checks passed for one question. It does not mean the model matches the world.
+
+## Licence
+
+MIT. Problems: see [SECURITY.md](SECURITY.md).

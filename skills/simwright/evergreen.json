@@ -1,0 +1,66 @@
+{
+  "evergreen": "1.0",
+  "name": "simwright",
+  "kind": "skill",
+  "main": "SKILL.md",
+  "files": {
+    "research": "RESEARCH.md",
+    "changelog": "CHANGELOG.md",
+    "learnings": "LEARNINGS.md",
+    "tests": "TESTS.md"
+  },
+  "protocol": "plugin",
+  "source": null,
+  "topic": "Building and checking simulations of systems that change over time: agent-based, event, stock-and-flow",
+  "tier": "moderate",
+  "interval_days": 30,
+  "last_checked": "2026-12-21",
+  "next_due": "2027-01-20",
+  "verify_at_use": false,
+  "volatile_claims": [
+    {
+      "claim": "Mesa 3.5.5 is the stable version and Mesa 4 changes how seeds are passed (references/method.md)",
+      "checked": "2026-12-21",
+      "recheck_days": 60
+    },
+    {
+      "claim": "SimPy 4.1.2, PySD 3.15.0, SALib 1.6.0, NetLogo 7.0.4 and their licences (references/method.md)",
+      "checked": "2026-12-21",
+      "recheck_days": 90
+    }
+  ],
+  "contradiction": null,
+  "events": [],
+  "streak": {
+    "quiet": 0,
+    "pinned_min": 0,
+    "pinned_max": 0,
+    "vau_quiet": 0
+  },
+  "history": [
+    {
+      "date": "2026-12-21",
+      "m": null,
+      "interval_after": 30,
+      "note": "created"
+    }
+  ],
+  "counts": {
+    "learnings": 0,
+    "changes": 1,
+    "research": 4,
+    "tests": 0
+  },
+  "consolidate_every": 25,
+  "tests": {
+    "last_run": null,
+    "harness": null,
+    "env": null,
+    "cases": 0,
+    "passed": 0,
+    "failed": 0,
+    "failing": [],
+    "last_failure": null,
+    "research_after_days": null
+  }
+}

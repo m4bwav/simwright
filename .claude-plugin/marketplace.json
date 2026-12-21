@@ -1,0 +1,17 @@
+{
+  "name": "simwright",
+  "owner": {
+    "name": "m4bwav"
+  },
+  "metadata": {
+    "description": "Simulations whose answers have been checked"
+  },
+  "plugins": [
+    {
+      "name": "simwright",
+      "source": "./",
+      "version": "0.1.0",
+      "description": "Build simulations of systems that change over time and check whether their answers hold: smaller time steps, balances at every step, many seeds, extreme inputs and known answers. sw.py new, check, ledger, sweep, known."
+    }
+  ]
+}
