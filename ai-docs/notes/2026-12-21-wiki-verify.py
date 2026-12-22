@@ -38,6 +38,25 @@ for file, change in (("trust", {}), ("null", {"run": run + " --fault null"}), ("
 (work / "endless.py").write_text("while True:\n    pass\n", encoding="utf-8")
 (work / "endless.json").write_text(json.dumps({"question": "q", "run": "python endless.py {seed}", "metric": "x", "timeout": 2}), encoding="utf-8")
 
+
+# What a report says when a step is too big, when luck hides a change, and when a setting does nothing.
+(work / "faults").mkdir()
+shutil.copy(rel / "skills/simwright/templates/flows/model.py", work / "faults/model.py")
+shutil.copy(rel / "tests/fixtures/js/model.mjs", work / "faults/model.mjs")
+(work / "faults/deaf.py").write_text("import json, random, sys\nseed, dt = int(sys.argv[1]), float(sys.argv[2])\nprint(json.dumps({'stock': 100 + random.Random(seed).gauss(0, 5)}))\n", encoding="utf-8")
+(work / "faults/noisy.py").write_text("import json, random, sys\nprint(json.dumps({'profit': random.Random(' '.join(sys.argv)).gauss(100, 60)}))\n", encoding="utf-8")
+(work / "faults/notes.py").write_text("import json, random, sys\nopen('notes.txt', 'w').write(sys.argv[1])\nprint(json.dumps({'stock': random.Random(open('notes.txt').read()).gauss(100, 5)}))\n", encoding="utf-8")
+(work / "faults/crash.py").write_text("import sys\nsys.exit('no such village' if sys.argv[1] == '3' else print('{\"stock\": %s}' % sys.argv[1]))\n", encoding="utf-8")
+short = {"question": "q", "run": "python deaf.py {seed} {dt}", "metric": "stock", "steps": [{"param": "dt", "value": 1.0}], "ledgers": "no stock is kept"}
+for file, spec in (("bigstep", {**flows, "run": flows["run"] + " --method euler", "steps": [{"param": "dt", "value": 4}], "known": "tested at a small step", "extremes": "tested at a small step"}),
+                   ("unseeded", {**flows, "run": run + " --fault unseeded", "files": ["model.mjs"]}),
+                   ("unwired", {**flows, "run": flows["run"].replace(" --dt {dt}", "")}),
+                   ("deaf", short), ("noisy", {**short, "run": "python noisy.py {seed} {dt}", "metric": "profit"}),
+                   ("notes", {**short, "run": "python notes.py {seed}", "steps": "nothing is stepped"}),
+                   ("crash", {**short, "run": "python crash.py {seed}", "steps": "nothing is stepped"}),
+                   ("percent", {**short, "tol": 5})):
+    (work / f"faults/{file}.json").write_text(json.dumps(spec, indent=1), encoding="utf-8")
+
 case("version", "python --version")
 case("node-version", "node --version")
 for kind in ("agents", "flows", "events"):
@@ -70,3 +89,12 @@ events = json.loads((work / "events/trust.json").read_text(encoding="utf-8"))
 events["params"]["arrive"] = 1.5
 (work / "events/staff.json").write_text(json.dumps({**events, "holds": "wait < 0.5"}, indent=1), encoding="utf-8")
 case("sweep-smallest", "python sw.py sweep events/staff.json --set servers=1,2,3,4 --smallest servers")
+
+case("fail-bigstep", "python sw.py check faults/bigstep.json --out faults/bigstep")
+case("cannot-tell", "python sw.py check faults/noisy.json --out faults/noisy")
+case("fail-unseeded", "python sw.py check faults/unseeded.json --out faults/unseeded")
+case("fail-deaf", "python sw.py check faults/deaf.json --out faults/deaf")
+case("one-at-a-time", "python sw.py check faults/notes.json --out faults/notes")
+case("err-unwired", "python sw.py check faults/unwired.json --out faults/unwired")
+case("err-percent", "python sw.py check faults/percent.json --out faults/percent")
+case("err-crash", "python sw.py check faults/crash.json --out faults/crash")

@@ -4,19 +4,19 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
-### C-20261222-5 · 2026-12-22 · Unreleased: whole steps that fit the calendar
+### C-20261222-5 · 2026-12-22 · 0.2.0: whole steps that fit the calendar
 - because: a check of the change below, with new models; L-011
 - files: scripts/sw.py (`sizes`, `run_checks`), references/method.md (Expose a hidden step, trust.json), tests
 - A step with `"whole": true` is tried at sizes that divide it: 7 and 1, or 14, 7 and 2. It used to be rounded down, to 3 days for a week. No week ends on such a step, so an honest model with a weekly market failed. `"tol": 0` with a noisy result gives a verdict; it used to stop with a Python error. New advice: count the daily events and test the number. A model that paid 1 of 60 wages passed the step check, because it missed as many at every step size.
 
-### C-20261222-4 · 2026-12-22 · Unreleased: a worst case that only the big step makes, and a fault that only the middle step shows
+### C-20261222-4 · 2026-12-22 · 0.2.0: a worst case that only the big step makes, and a fault that only the middle step shows
 - because: a herd model passed with "worst 10% at or below 142.6" where a smaller step gives 197.6; L-009, L-010
 - files: scripts/sw.py (`differs`, `apart`, `summary`, `run_checks`), references/method.md (Expose a hidden step, trust.json, What counts as a difference), tests (`rates.py`)
 - The spread between runs is compared between steps and orders, like the mean: "most runs lie between 142.6 and 235.9, then between 197.6 and 198.2". It counts when it is no luck, changes by more than `tol` of itself and moves the worst or the best tenth by more than the tolerance. A common fault now fails: noise scaled by the step and not by its square root. With 30 seeds a halved spread is found in 7 of 10 checks and one that shrinks by 60% in 9. About 2 honest models in 100 fail, before it was between 1 and 2.
 - All three step sizes must agree. When only the middle one differs, the check fails and says so. A kiosk that asked `abs(t % 1) < dt / 2` missed half of its deliveries at the first and at the last size, so those two agreed.
 - Words: with one seed the report no longer says that the result is the same with every seed. A change that would not show is given as a number when the mean is near zero. Rounding dust is no spread.
 
-### C-20261222-3 · 2026-12-22 · Unreleased: one rule for every comparison, and "cannot tell"
+### C-20261222-3 · 2026-12-22 · 0.2.0: one rule for every comparison, and "cannot tell"
 - because: an independent review of the script; L-008
 - files: scripts/sw.py (`t_cut`, `luck`, `lead`, `span`, `verdict`, `differs`, `run_checks`, `cmd_check`, `cmd_sweep`), references/method.md (trust.json, What counts as a difference), SKILL.md (The report), tests (`rates.py`)
 - Options that meet the claim are ranked by the metric. Of two that never fail, the one that earns 500 now beats the one that earns 100; they used to be "not separable". When none meets the claim, the share of runs in which it holds decides, then the metric. An option that misses the claim by no more than luck stays in the contest as a tie.
@@ -25,22 +25,22 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 - The report shows the result at every step size, the share a claim needs, and which change would not show. In `report.json` the entry `at` of each step replaces `means` and `best`.
 - `sweep` compares the best settings on fresh seeds with a claim too. Among settings with the same edge it prefers the better metric. When the claim failed in one of the fresh runs, it looks again on twice as many seeds. It prints ranges, names settings it cannot separate, and says when the pick is the last value tried. A name given twice under `--set` adds its values.
 
-### C-20261222-2 · 2026-12-22 · Unreleased: honest models that were failed or refused
+### C-20261222-2 · 2026-12-22 · 0.2.0: honest models that were failed or refused
 - because: an independent review of the script; L-007
 - files: scripts/sw.py (`evaluate`, `breaks`, `balance`, `stamps`, `Model.alone`, `verdict`, `run_checks`), SKILL.md (The report), references/method.md (trust.json), tests
 - Rounding dust (1e-12 of the numbers added) no longer breaks `>=`, `<=` or `==`, makes a winner of two equal options, or fails a known answer of 0. Amounts in tiny units are measured by their own size, so a limit such as `mol <= 2e-12` stays sharp. Spaces beside the commas of a trace are ignored. In a rule, `and` and `or` stop at the term that decides, so `people == 0 or eaten / people <= 2` works. A row rule may name settings from `params`, and a rule that breaks is shown with its numbers. A blank stock cell is refused, where it used to count as 0. A model that writes a file in its own folder runs one at a time by itself; `workers` sets the number by hand.
 
-### C-20261222-1 · 2026-12-22 · Unreleased: what was never tested no longer passes
+### C-20261222-1 · 2026-12-22 · 0.2.0: what was never tested no longer passes
 - because: an independent review of the script; L-005, L-006
 - files: scripts/sw.py (`Model`, `alike`, `unmoved`, `judged`, `run_checks`, `load_spec`, `clear`, `cmd_check`, `cmd_sweep`), references/method.md (trust.json), tests
 - Refused with a reason: a metric or rule that names no printed number, a setting or option that `run` never passes on, and traces with nothing to compare. So are half-filled entries and a tolerance of 1 or more (5% is 0.05). A step or a seed that changes no output fails, and so does a model that gives another answer when it writes its trace. An extreme, an acting order or a set of options that changes nothing is listed as not run, like totals that never move: CHECKS INCOMPLETE. `known` is tested on every option, a whole step may be odd, and a refused run removes the old report. A model without randomness says so in words under `seeds`. A step printed in another unit (minutes for hours) is no output either, and a step or seeds check that passes although the metric never changed says so. `run` may be a list that holds numbers.
 
-### C-20261221-5 · 2026-12-21 · Unreleased: the smallest setting that is enough, options in a sweep, and a null that means "none"
+### C-20261221-5 · 2026-12-21 · 0.2.0: the smallest setting that is enough, options in a sweep, and a null that means "none"
 - because: L-004
 - files: scripts/sw.py (`Model.run`, `Model.many`, `cmd_sweep`), SKILL.md (Rules), references/method.md (trust.json, Another language), README.md, tests
 - `sweep --smallest NAME` stands beside `--largest`; both refuse text values, which used to be compared by alphabet. `--set arm=A,B` compares the options, and a sweep that runs one option says which. A null stops the check only in the runs that need that number, so a day of death may be null in runs where nobody died. A model's own setting may be called `seeds`, `arms` or `trace`.
 
-### C-20261221-4 · 2026-12-21 · Unreleased: models in any language start on Windows, and endless ones are stopped
+### C-20261221-4 · 2026-12-21 · 0.2.0: models in any language start on Windows, and endless ones are stopped
 - because: first runs of models written in JavaScript, C# and PowerShell
 - files: scripts/sw.py (`words`, `program`, `start`, `stop`, `load_spec`, `cells`), references/method.md (Another language), tests
 - A program beside the trust file is found by its relative path, with backslashes and as `.cmd`. A run past its time limit is stopped with everything it started. NaN as other languages write it, decimal commas and misshapen trust files get a message and exit code 2. `sweep` works on a trust file that waives its steps in words, such as the events template.

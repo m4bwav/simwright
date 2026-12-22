@@ -3,6 +3,11 @@ $ python --version
 Python 3.14.6
 exit 0
 
+### node-version
+$ node --version
+v24.18.0
+exit 0
+
 ### new-agents
 $ python sw.py new agents --kind agents
 wrote model.py, trust.json in agents. Replace the rules in model.py, keep its trace columns true, then: sw.py check agents/trust.json
@@ -17,8 +22,8 @@ Question: Do 20 people with 8 plots still have 15 or more alive after 200 days?
 | Check | Result | What it says |
 |---|---|---|
 | repeat | pass | same seed, same result |
-| step | pass | smaller steps give the same conclusion |
-| ledger | pass | every total balances at every row (30 runs traced) |
+| step | pass | smaller steps give the same conclusion; a change in a mean below 8% would not show |
+| ledger | pass | every total balances at every row (30 runs traced, 6000 rows) |
 | always | pass | row rules hold |
 | extremes | pass | 2 extreme cases behave |
 | order | pass | the conclusion holds in every order; numbers do move, so list the order as an assumption: order=listed: mean goes from 43.5 to 36.63; order=reversed: mean goes from 43.5 to 36.83 |
@@ -27,7 +32,15 @@ Question: Do 20 people with 8 plots still have 15 or more alive after 200 days?
 
 ## Result as the model stands
 
-- people 43.5 ± 1.7 (95%), worst 10% at or below 36, range 33 to 52; "people >= 15" in 100% of runs (89% to 100%)
+- people 43.5 ± 1.7 (95%), worst 10% at or below 36, range 33 to 52; "people >= 15" in 100% of runs (89% to 100%), needs 95%
+
+## people at each step size
+
+| Step | people |
+|---|---|
+| dt 1 | 43.5 ± 1.7, holds 100% |
+| dt 0.5 | 44.9 ± 2, holds 100% |
+| dt 0.25 | 46.67 ± 2.1, holds 100% |
 
 ## Assumptions
 
@@ -37,7 +50,7 @@ Question: Do 20 people with 8 plots still have 15 or more alive after 200 days?
 189 runs. Files: {'model.py': '8acf37fcadc1964d'}.
 
 written: <folder>/agents/report.md and report.json
-about 188 runs at 0.13 s each, roughly 2 s
+about 188 runs at 0.16 s each, roughly 2 s
 exit 0
 
 ### new-flows
@@ -55,7 +68,7 @@ Question: Are more than 300 fish left after 60 years when a quarter is caught ea
 |---|---|---|
 | repeat | pass | same seed, same result |
 | step | pass | smaller steps give the same conclusion |
-| ledger | pass | every total balances at every row (30 runs traced) |
+| ledger | pass | every total balances at every row (30 runs traced, 7200 rows) |
 | always | pass | row rules hold |
 | extremes | pass | 2 extreme cases behave |
 | known | pass | fish 880.22 against 880.22 (logistic), allowed 0.88 |
@@ -64,7 +77,15 @@ Question: Are more than 300 fish left after 60 years when a quarter is caught ea
 
 ## Result as the model stands
 
-- fish 689.6 ± 6.7 (95%), worst 10% at or below 666.5, range 657.7 to 723.2; "fish > 300" in 100% of runs (89% to 100%)
+- fish 689.6 ± 6.7 (95%), worst 10% at or below 666.5, range 657.7 to 723.2; "fish > 300" in 100% of runs (89% to 100%), needs 95%
+
+## fish at each step size
+
+| Step | fish |
+|---|---|
+| dt 0.25 | 689.6 ± 6.7, holds 100% |
+| dt 0.125 | 689.6 ± 6.7, holds 100% |
+| dt 0.0625 | 689.6 ± 6.7, holds 100% |
 
 ## Assumptions
 
@@ -74,7 +95,7 @@ Question: Are more than 300 fish left after 60 years when a quarter is caught ea
 159 runs. Files: {'model.py': '5531740a884737f2'}.
 
 written: <folder>/flows/report.md and report.json
-about 158 runs at 0.087 s each, roughly 1 s
+about 158 runs at 0.11 s each, roughly 1 s
 exit 0
 
 ### new-events
@@ -91,7 +112,7 @@ Question: How long do customers wait with one server, one arrival every 2 minute
 | Check | Result | What it says |
 |---|---|---|
 | repeat | pass | same seed, same result |
-| ledger | pass | every total balances at every row (30 runs traced) |
+| ledger | pass | every total balances at every row (30 runs traced, 180625 rows) |
 | always | pass | row rules hold |
 | extremes | pass | 2 extreme cases behave |
 | known | pass | wait 1.0134 against 1 (queue_wait), allowed 0.1; busy 0.50461 against 0.5 (queue_busy), allowed 0.012 |
@@ -111,7 +132,7 @@ Question: How long do customers wait with one server, one arrival every 2 minute
 129 runs. Files: {'model.py': 'e52d862170ceb3a3'}.
 
 written: <folder>/events/report.md and report.json
-about 128 runs at 0.088 s each, roughly 1 s
+about 128 runs at 0.11 s each, roughly 1 s
 exit 0
 
 ### new-again
@@ -205,7 +226,7 @@ Question: How many of 12 settlers live through 112 days with one farm?
 63 runs. Files: not hashed; list them under files.
 
 written: <folder>/report.md and report.json
-about 62 runs at 0.062 s each, roughly 0 s
+about 62 runs at 0.17 s each, roughly 0 s
 exit 1
 
 ### sweep
@@ -215,7 +236,7 @@ $ python sw.py sweep flows/trust.json --set harvest=0.2,0.3,0.4,0.5,0.6 --larges
 {'harvest': 0.4}  fish 503.6 (sd 24, worst 459.5)  holds 100%
 {'harvest': 0.5}  fish 379.2 (sd 25, worst 330.4)  holds 100%
 {'harvest': 0.6}  fish 253.9 (sd 23, worst 203.1)  holds 0%
-pick {'harvest': 0.5}: on 60 fresh seeds fish 369.5, holds 100.0% (needs 95%)
+pick {'harvest': 0.5}: on 60 fresh seeds fish 369.5 ± 6.3, holds 100.0% (94% to 100%), needs 95%
 exit 0
 
 ### known
@@ -243,22 +264,321 @@ exit 0
 
 ### err-typo
 $ python sw.py check typo.json
-sw.py: typo.json has unknown keys ['ledger']; known keys are ['always', 'arms', 'assumptions', 'better', 'extremes', 'files', 'first_seed', 'holds', 'known', 'ledgers', 'metric', 'need', 'order', 'params', 'question', 'run', 'seeds', 'steps', 'timeout', 'tol', 'tol_abs', 'trace_args']
+sw.py: typo.json has unknown keys ['ledger']; known keys are ['always', 'arms', 'assumptions', 'better', 'extremes', 'files', 'first_seed', 'holds', 'known', 'ledgers', 'metric', 'need', 'order', 'params', 'question', 'run', 'seeds', 'steps', 'timeout', 'tol', 'tol_abs', 'trace_args', 'workers']
 exit 2
 
 ### err-noseed
 $ python sw.py check noseed.json
-sw.py: "run" has no {seed}: make the seed settable first
+sw.py: "run" has no {seed}: make the seed settable first. If the model has no randomness, say so in words: "seeds": "no randomness, because ..."
 exit 2
 
 ### err-nometric
 $ python sw.py check nometric.json
-about 62 runs at 0.084 s each, roughly 0 s
 sw.py: metric 'alive' is not in the output; it has ['seed', 'store', 'survivors']
 exit 2
 
 ### err-missing
 $ python sw.py check nothere.json
 sw.py: cannot read nothere.json: [Errno 2] No such file or directory: 'nothere.json'
+exit 2
+
+### js-model
+$ node js/model.mjs --seed 1
+{"fish":707.5817641422489,"store":3114.0087841674053}
+exit 0
+
+### js-check
+$ python sw.py check js/trust.json
+# PASSED THE CHECKS LISTED
+
+Question: Are more than 300 fish left after 60 years when a quarter is caught each year?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| step | pass | smaller steps give the same conclusion |
+| ledger | pass | every total balances at every row (30 runs traced, 7200 rows) |
+| always | pass | row rules hold |
+| extremes | pass | 2 extreme cases behave |
+| known | pass | fish 880.22 against 880.22 (logistic), allowed 0.88 |
+| seeds | pass | 30 seeds per arm |
+| order | not run | no "order": acting in list order may favour the same agents |
+
+## Result as the model stands
+
+- fish 684.5 ± 6.2 (95%), worst 10% at or below 659.7, range 652.2 to 714.2; "fish > 300" in 100% of runs (89% to 100%), needs 95%
+
+## fish at each step size
+
+| Step | fish |
+|---|---|
+| dt 0.25 | 684.5 ± 6.2, holds 100% |
+| dt 0.125 | 684.5 ± 6.2, holds 100% |
+| dt 0.0625 | 684.5 ± 6.2, holds 100% |
+
+## Assumptions
+
+- weather changes once a year and scales growth
+- the store feeds people at a fixed need, less when nearly empty
+
+159 runs. Files: {'model.mjs': 'f8a52993ba02dc74'}.
+
+written: <folder>/js/report.md and report.json
+about 158 runs at 0.23 s each, roughly 2 s
+exit 0
+
+### err-null
+$ python sw.py check js/null.json
+sw.py: the model printed null for ['fish'], which is how JavaScript and others write NaN or infinity: node model.mjs --seed 1 --dt 0.25 --harvest 0.25 --noise 0.1 --years 60 --fault null
+exit 2
+
+### err-comma
+$ python sw.py check js/comma.json
+about 158 runs at 0.13 s each, roughly 1 s
+sw.py: trace row 1 has more values than the header has names. A decimal comma does that: write 1.5, not 1,5
+exit 2
+
+### err-noprogram
+$ python sw.py check js/noprogram.json
+sw.py: cannot start model.mjs: it is not a program; put its interpreter first, as in "node model.mjs"
+exit 2
+
+### err-nowhere
+$ python sw.py check js/nowhere.json
+sw.py: cannot start bin/model.exe: it is not in <folder>/js and not on the PATH
+exit 2
+
+### err-endless
+$ python sw.py check endless.json
+sw.py: the model ran past 2 s: python endless.py 1
+exit 2
+
+### sweep-events
+$ python sw.py sweep events/trust.json --set servers=1,2
+{'servers': 1}  wait 1.013 (sd 0.14, worst 1.296)
+{'servers': 2}  wait 0.06556 (sd 0.012, worst 0.09682)
+pick {'servers': 2}: on 60 fresh seeds wait 0.06792 ± 0.0029
+exit 0
+
+### sweep-smallest
+$ python sw.py sweep events/staff.json --set servers=1,2,3,4 --smallest servers
+{'servers': 1}  wait 1166 (sd 71, worst 1322)  holds 0%
+{'servers': 2}  wait 1.296 (sd 0.2, worst 1.755)  holds 0%
+{'servers': 3}  wait 0.1606 (sd 0.024, worst 0.2265)  holds 100%
+{'servers': 4}  wait 0.02993 (sd 0.0057, worst 0.04582)  holds 100%
+pick {'servers': 3}: on 60 fresh seeds wait 0.1575 ± 0.0037, holds 100.0% (94% to 100%), needs 95%
+exit 0
+
+### fail-bigstep
+$ python sw.py check faults/bigstep.json --out faults/bigstep
+# DO NOT USE YET
+
+Question: Are more than 300 fish left after 60 years when a quarter is caught each year?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| step | **FAIL** | UNRELIABLE at this step: dt 4 to 1: most runs lie between 332.1 and 803.1, then between 661.3 and 724 |
+| ledger | pass | every total balances at every row (30 runs traced, 450 rows) |
+| always | **FAIL** | "store >= 0" breaks at row 1 (seed 1): store -30; "store >= 0" breaks at row 1 (seed 2): store -30; "store >= 0" breaks at row 1 (seed 3): store -30; "store >= 0" breaks at row 1 (seed 4): store -30; "store >= 0" breaks at row 1 (seed 5): store -30; "store >= 0" breaks at row 1 (seed 6): store -30 |
+| seeds | pass | 30 seeds per arm |
+| extremes | not run | does not apply, says the model's author: tested at a small step |
+| order | not run | no "order": acting in list order may favour the same agents |
+| known | not run | does not apply, says the model's author: tested at a small step |
+
+## Result as the model stands
+
+- fish 629.6 ± 69 (95%), worst 10% at or below 332.1, range 170.8 to 887.1; "fish > 300" in 93% of runs (79% to 98%), needs 95%
+
+## Result at the smaller step
+
+- fish 689.5 ± 8.3 (95%), worst 10% at or below 661.3, range 650.8 to 732; "fish > 300" in 100% of runs (89% to 100%), needs 95%
+
+## fish at each step size
+
+| Step | fish |
+|---|---|
+| dt 4 | 629.6 ± 69, holds 93% |
+| dt 2 | 695.7 ± 12, holds 100% |
+| dt 1 | 689.5 ± 8.3, holds 100% |
+
+## Assumptions
+
+- weather changes once a year and scales growth
+- the store feeds people at a fixed need, less when nearly empty
+
+123 runs. Files: {'model.py': '5531740a884737f2'}.
+
+written: faults/bigstep/report.md and report.json
+about 122 runs at 0.16 s each, roughly 1 s
+exit 1
+
+### cannot-tell
+$ python sw.py check faults/noisy.json --out faults/noisy
+# CHECKS INCOMPLETE
+
+Question: q
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| seeds | pass | 30 seeds per arm |
+| ledger | not run | does not apply, says the model's author: no stock is kept |
+| always | not run | no "always" row rules (for example store >= 0) |
+| extremes | not run | no "extremes": behaviour at zero or huge inputs is unknown |
+| order | not run | no "order": acting in list order may favour the same agents |
+| known | not run | no "known": never compared with an analytic or published answer |
+| step | cannot tell | runs differ so much that profit could be 50 (44%) off at a smaller step without a sign of it. Use more seeds, about 130, or set "tol_abs" to the change that matters |
+
+## Result as the model stands
+
+- profit 113.2 ± 28 (95%), worst 10% at or below 8.152, range -22.14 to 284.4
+
+## profit at each step size
+
+| Step | profit |
+|---|---|
+| dt 1 | 113.2 ± 28 |
+| dt 0.5 | 120.3 ± 31 |
+| dt 0.25 | 100.9 ± 23 |
+
+## Assumptions
+
+- none listed: add them to trust.json
+
+93 runs. Files: not hashed; list them under files.
+
+written: faults/noisy/report.md and report.json
+about 92 runs at 0.093 s each, roughly 1 s
+exit 0
+
+### fail-unseeded
+$ python sw.py check faults/unseeded.json --out faults/unseeded
+# DO NOT USE YET
+
+Question: Are more than 300 fish left after 60 years when a quarter is caught each year?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | **FAIL** | the same seed gives different results for fish, store: look for an unseeded generator, set or dict order, the clock, or a file that runs at the same time share ("workers": 1) |
+| step | pass | smaller steps give the same conclusion |
+| ledger | pass | every total balances at every row (30 runs traced, 7200 rows) |
+| always | pass | row rules hold |
+| extremes | pass | 2 extreme cases behave |
+| known | pass | fish 880.22 against 880.22 (logistic), allowed 0.88 |
+| seeds | pass | 30 seeds per arm |
+| order | not run | no "order": acting in list order may favour the same agents |
+
+## Result as the model stands
+
+- fish 680.6 ± 5.3 (95%), worst 10% at or below 659.8, range 650.2 to 708; "fish > 300" in 100% of runs (89% to 100%), needs 95%
+
+## fish at each step size
+
+| Step | fish |
+|---|---|
+| dt 0.25 | 680.6 ± 5.3, holds 100% |
+| dt 0.125 | 692.5 ± 6.4, holds 100% |
+| dt 0.0625 | 684.1 ± 6.8, holds 100% |
+
+## Assumptions
+
+- weather changes once a year and scales growth
+- the store feeds people at a fixed need, less when nearly empty
+
+159 runs. Files: {'model.mjs': 'f8a52993ba02dc74'}.
+
+written: faults/unseeded/report.md and report.json
+about 158 runs at 0.085 s each, roughly 1 s
+exit 1
+
+### fail-deaf
+$ python sw.py check faults/deaf.json --out faults/deaf
+# DO NOT USE YET
+
+Question: q
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| step | **FAIL** | UNRELIABLE at this step: dt 1 to 0.25: every run gives exactly the same output, so the setting may not be wired into the model. If it should change nothing, say why in "same_ok" |
+| seeds | pass | 30 seeds per arm |
+| ledger | not run | does not apply, says the model's author: no stock is kept |
+| always | not run | no "always" row rules (for example store >= 0) |
+| extremes | not run | no "extremes": behaviour at zero or huge inputs is unknown |
+| order | not run | no "order": acting in list order may favour the same agents |
+| known | not run | no "known": never compared with an analytic or published answer |
+
+## Result as the model stands
+
+- stock 99.61 ± 2 (95%), worst 10% at or below 92.77, range 91.02 to 111.7
+
+## stock at each step size
+
+| Step | stock |
+|---|---|
+| dt 1 | 99.61 ± 2 |
+| dt 0.5 | 99.61 ± 2 |
+| dt 0.25 | 99.61 ± 2 |
+
+## Assumptions
+
+- none listed: add them to trust.json
+
+93 runs. Files: not hashed; list them under files.
+
+written: faults/deaf/report.md and report.json
+about 92 runs at 0.057 s each, roughly 0 s
+exit 1
+
+### one-at-a-time
+$ python sw.py check faults/notes.json --out faults/notes
+# PASSED THE CHECKS LISTED
+
+Question: q
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| seeds | pass | 30 seeds per arm |
+| step | not run | does not apply, says the model's author: nothing is stepped |
+| ledger | not run | does not apply, says the model's author: no stock is kept |
+| always | not run | no "always" row rules (for example store >= 0) |
+| extremes | not run | no "extremes": behaviour at zero or huge inputs is unknown |
+| order | not run | no "order": acting in list order may favour the same agents |
+| known | not run | no "known": never compared with an analytic or published answer |
+
+## Result as the model stands
+
+- stock 99.97 ± 1.8 (95%), worst 10% at or below 93.21, range 90.4 to 110.9
+
+## Assumptions
+
+- none listed: add them to trust.json
+
+34 runs. Files: not hashed; list them under files.
+
+written: faults/notes/report.md and report.json
+runs go one at a time, because the model writes notes.txt in its own folder; if they may share it, set "workers": 22
+about 32 runs at 0.065 s each, roughly 2 s
+exit 0
+
+### err-unwired
+$ python sw.py check faults/unwired.json --out faults/unwired
+sw.py: 'dt' never reaches the model: "run" has no {dt}
+exit 2
+
+### err-percent
+$ python sw.py check faults/percent.json --out faults/percent
+sw.py: "tol" is a share below 1: 5% is 0.05; it is 5
+exit 2
+
+### err-crash
+$ python sw.py check faults/crash.json --out faults/crash
+about 32 runs at 0.062 s each, roughly 0 s
+sw.py: the model stopped with exit code 1: python crash.py 3
+no such village
+
+Other runs were going at the same time. If they share a file or a port, set "workers": 1
 exit 2
 
