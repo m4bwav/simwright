@@ -36,7 +36,7 @@ Read [evergreen.json](evergreen.json). If `contradiction` is set or today is on 
 
 ## The report
 
-`SW check` runs what `trust.json` declares: `steps`, `ledgers`, `always` (row rules such as `store >= 0`), `extremes`, `order` (agents acting in another order), `known` (`SW known` lists the analytic answers), over `seeds`. If a check cannot apply, give the reason as a string (`"steps": "events have no step"`); it is printed as the author's claim. It starts with a time estimate; draft with `--seeds 6` and aim for under a second a run, then finish with 30. Names from `params` work in `holds` and `expect`. Exit 0 passed, 1 a check failed, 2 the input or model is broken.
+`SW check` runs what `trust.json` declares: `steps`, `ledgers`, `always` (row rules such as `store >= 0`), `extremes`, `order` (agents acting in another order), `known` (`SW known` lists the analytic answers), over `seeds`. If a check cannot apply, give the reason as a string (`"steps": "events have no step"`); it is printed as the author's claim. It starts with a time estimate; draft with `--seeds 6` and aim for under a second a run, then finish with 30. Names from `params` work in every rule. Exit 0 passed, 1 a check failed, 2 the input or model is broken.
 
 `SW ledger trace.csv --stock food --in grown --out eaten,spoiled --start 150` checks one trace on its own.
 
