@@ -1,0 +1,264 @@
+### version
+$ python --version
+Python 3.14.6
+exit 0
+
+### new-agents
+$ python sw.py new agents --kind agents
+wrote model.py, trust.json in agents. Replace the rules in model.py, keep its trace columns true, then: sw.py check agents/trust.json
+exit 0
+
+### check-agents
+$ python sw.py check agents/trust.json
+# PASSED THE CHECKS LISTED
+
+Question: Do 20 people with 8 plots still have 15 or more alive after 200 days?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| step | pass | smaller steps give the same conclusion |
+| ledger | pass | every total balances at every row (30 runs traced) |
+| always | pass | row rules hold |
+| extremes | pass | 2 extreme cases behave |
+| order | pass | the conclusion holds in every order; numbers do move, so list the order as an assumption: order=listed: mean goes from 43.5 to 36.63; order=reversed: mean goes from 43.5 to 36.83 |
+| seeds | pass | 30 seeds per arm |
+| known | not run | no "known": never compared with an analytic or published answer |
+
+## Result as the model stands
+
+- people 43.5 ± 1.7 (95%), worst 10% at or below 36, range 33 to 52; "people >= 15" in 100% of runs (89% to 100%)
+
+## Assumptions
+
+- every person can work a plot, one person per plot
+- newborns eat and work like adults
+
+189 runs. Files: {'model.py': '8acf37fcadc1964d'}.
+
+written: <folder>/agents/report.md and report.json
+about 188 runs at 0.13 s each, roughly 2 s
+exit 0
+
+### new-flows
+$ python sw.py new flows --kind flows
+wrote model.py, trust.json in flows. Replace the rules in model.py, keep its trace columns true, then: sw.py check flows/trust.json
+exit 0
+
+### check-flows
+$ python sw.py check flows/trust.json
+# PASSED THE CHECKS LISTED
+
+Question: Are more than 300 fish left after 60 years when a quarter is caught each year?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| step | pass | smaller steps give the same conclusion |
+| ledger | pass | every total balances at every row (30 runs traced) |
+| always | pass | row rules hold |
+| extremes | pass | 2 extreme cases behave |
+| known | pass | fish 880.22 against 880.22 (logistic), allowed 0.88 |
+| seeds | pass | 30 seeds per arm |
+| order | not run | no "order": acting in list order may favour the same agents |
+
+## Result as the model stands
+
+- fish 689.6 ± 6.7 (95%), worst 10% at or below 666.5, range 657.7 to 723.2; "fish > 300" in 100% of runs (89% to 100%)
+
+## Assumptions
+
+- weather changes once a year and scales growth
+- the store feeds people at a fixed need, less when nearly empty
+
+159 runs. Files: {'model.py': '5531740a884737f2'}.
+
+written: <folder>/flows/report.md and report.json
+about 158 runs at 0.087 s each, roughly 1 s
+exit 0
+
+### new-events
+$ python sw.py new events --kind events
+wrote model.py, trust.json in events. Replace the rules in model.py, keep its trace columns true, then: sw.py check events/trust.json
+exit 0
+
+### check-events
+$ python sw.py check events/trust.json
+# PASSED THE CHECKS LISTED
+
+Question: How long do customers wait with one server, one arrival every 2 minutes and 1 minute of work each?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| ledger | pass | every total balances at every row (30 runs traced) |
+| always | pass | row rules hold |
+| extremes | pass | 2 extreme cases behave |
+| known | pass | wait 1.0134 against 1 (queue_wait), allowed 0.1; busy 0.50461 against 0.5 (queue_busy), allowed 0.012 |
+| seeds | pass | 30 seeds per arm |
+| step | not run | does not apply, says the model's author: time jumps from event to event, so there is no step size |
+| order | not run | does not apply, says the model's author: customers are served first come, first served |
+
+## Result as the model stands
+
+- wait 1.013 ± 0.052 (95%), worst 10% at or above 1.24, range 0.7706 to 1.296
+
+## Assumptions
+
+- first come, first served, nobody gives up
+- the first 600 minutes are dropped as warm-up
+
+129 runs. Files: {'model.py': 'e52d862170ceb3a3'}.
+
+written: <folder>/events/report.md and report.json
+about 128 runs at 0.088 s each, roughly 1 s
+exit 0
+
+### new-again
+$ python sw.py new agents --kind agents
+sw.py: agents already has ['model.py', 'trust.json']; nothing written
+exit 2
+
+### model
+$ python flows/model.py --seed 1
+{"fish": 677.7998, "store": 3044.5813, "lowest": 400.0}
+exit 0
+
+### trace
+$ python colony.py --farms 1 --seed 1 --trace trace.csv
+{"survivors": 6, "store": 21.78, "seed": 1}
+exit 0
+
+### ledger
+$ python sw.py ledger trace.csv --stock store --in harvested --out eaten,spoiled --start 120
+{
+ "pass": false,
+ "stock": "store",
+ "first": {
+  "row": 51,
+  "day": "51",
+  "gap": 24.0
+ },
+ "rows_off": 6,
+ "total_gap": 144.0,
+ "all": [
+  {
+   "row": 51,
+   "day": "51",
+   "gap": 24.0
+  },
+  {
+   "row": 52,
+   "day": "52",
+   "gap": 24.0
+  },
+  {
+   "row": 54,
+   "day": "54",
+   "gap": 24.0
+  },
+  {
+   "row": 55,
+   "day": "55",
+   "gap": 24.0
+  },
+  {
+   "row": 111,
+   "day": "111",
+   "gap": 24.0
+  },
+  {
+   "row": 112,
+   "day": "112",
+   "gap": 24.0
+  }
+ ],
+ "note": null
+}
+exit 1
+
+### leak-check
+$ python sw.py check leak.json
+# DO NOT USE YET
+
+Question: How many of 12 settlers live through 112 days with one farm?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| ledger | **FAIL** | LEAK: seed 1: store is off by +24 first at row 51 (day 51), 6 row(s), +144 in all; seed 2: store is off by +24 first at row 53 (day 53), 5 row(s), +120 in all; seed 3: store is off by +24 first at row 54 (day 54), 4 row(s), +96 in all; seed 4: store is off by +24 first at row 54 (day 54), 6 row(s), +144 in all; seed 5: store is off by +24 first at row 53 (day 53), 4 row(s), +96 in all; seed 6: store is off by +24 first at row 53 (day 53), 4 row(s), +96 in all |
+| seeds | pass | 30 seeds per arm |
+| step | not run | does not apply, says the model's author: one step is one day of eating |
+| always | not run | no "always" row rules (for example store >= 0) |
+| extremes | not run | no "extremes": behaviour at zero or huge inputs is unknown |
+| order | not run | no "order": acting in list order may favour the same agents |
+| known | not run | no "known": never compared with an analytic or published answer |
+
+## Result as the model stands
+
+- survivors 7.067 ± 0.28 (95%), worst 10% at or below 6, range 6 to 8
+
+## Assumptions
+
+- none listed: add them to trust.json
+
+63 runs. Files: not hashed; list them under files.
+
+written: <folder>/report.md and report.json
+about 62 runs at 0.062 s each, roughly 0 s
+exit 1
+
+### sweep
+$ python sw.py sweep flows/trust.json --set harvest=0.2,0.3,0.4,0.5,0.6 --largest harvest
+{'harvest': 0.2}  fish 751.6 (sd 15, worst 724.9)  holds 100%
+{'harvest': 0.3}  fish 627.6 (sd 20, worst 591)  holds 100%
+{'harvest': 0.4}  fish 503.6 (sd 24, worst 459.5)  holds 100%
+{'harvest': 0.5}  fish 379.2 (sd 25, worst 330.4)  holds 100%
+{'harvest': 0.6}  fish 253.9 (sd 23, worst 203.1)  holds 0%
+pick {'harvest': 0.5}: on 60 fresh seeds fish 369.5, holds 100.0% (needs 95%)
+exit 0
+
+### known
+$ python sw.py known
+queue_wait     mean wait in line, M/M/c: lam mu [c]
+queue_length   mean number waiting, M/M/c: lam mu [c]
+queue_busy     share of time a server is busy: lam mu [c]
+logistic       logistic growth at time t: r k n0 t
+lotka_period   predator-prey period for small swings: a (prey birth) g (predator death)
+lotka_v        predator-prey constant of motion: a b g d x y
+sir_final      share infected by the end, counting those infected at the start: r0 [s0, the share susceptible at the start]
+extinct        chance a birth-death line dies out: b d [n0]
+walk_var       variance of a symmetric unit walk after n steps: n
+exit 0
+
+### known-queue
+$ python sw.py known queue_wait lam=0.5 mu=1
+{"answer": "queue_wait", "value": 1.0}
+exit 0
+
+### known-sir
+$ python sw.py known sir_final r0=2
+{"answer": "sir_final", "value": 0.7968121300200202}
+exit 0
+
+### err-typo
+$ python sw.py check typo.json
+sw.py: typo.json has unknown keys ['ledger']; known keys are ['always', 'arms', 'assumptions', 'better', 'extremes', 'files', 'first_seed', 'holds', 'known', 'ledgers', 'metric', 'need', 'order', 'params', 'question', 'run', 'seeds', 'steps', 'timeout', 'tol', 'tol_abs', 'trace_args']
+exit 2
+
+### err-noseed
+$ python sw.py check noseed.json
+sw.py: "run" has no {seed}: make the seed settable first
+exit 2
+
+### err-nometric
+$ python sw.py check nometric.json
+about 62 runs at 0.084 s each, roughly 0 s
+sw.py: metric 'alive' is not in the output; it has ['seed', 'store', 'survivors']
+exit 2
+
+### err-missing
+$ python sw.py check nothere.json
+sw.py: cannot read nothere.json: [Errno 2] No such file or directory: 'nothere.json'
+exit 2
+

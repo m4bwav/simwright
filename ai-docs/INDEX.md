@@ -7,3 +7,4 @@
 - [notes/baseline.md](notes/baseline.md): runs without the skill
 - [notes/prove.md](notes/prove.md): runs with the skill
 - [log/](log/): one file per event
+- [notes/2026-12-21-github-wiki.md](notes/2026-12-21-github-wiki.md): the wiki, how its outputs were checked, how to update it
