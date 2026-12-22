@@ -31,6 +31,11 @@ def noisy(sd, off=0.0, mean=100.0):
     return lambda r, arm, dt, order: {"x": mean * (1 + off * dt) + r.gauss(0, sd)}
 
 
+def wide(big, small, middle=0.0):
+    """The same mean at every step, but another spread at the coarse one; `middle` is what only the middle step adds to the mean."""
+    return lambda r, arm, dt, order: {"x": 100 + middle * (dt == .5) + r.gauss(0, big if dt == 1 else small)}
+
+
 def tail(r, arm, dt, order):
     return {"x": 100 * r.lognormvariate(0, 1)}
 
@@ -80,6 +85,10 @@ CASES = {  # name: (the options that are truly best, trust file, model)
     "faulty: claim falls from 100% to 80%": ("", {"steps": STEP, **CLAIM}, claim(1, .8)),
     "faulty: claim falls from 100% to 70%": ("", {"steps": STEP, **CLAIM}, claim(1, .7)),
     "faulty: claim rises from 80% to 100%": ("", {"steps": STEP, **CLAIM}, claim(.8, 1)),
+    "faulty: runs spread by 40%, at a smaller step by 20%": ("", {"steps": STEP}, wide(40, 20)),
+    "faulty: runs spread by 40%, at a smaller step by 10%": ("", {"steps": STEP}, wide(40, 10)),
+    "faulty: runs spread by 20%, at a smaller step by 60%": ("", {"steps": STEP}, wide(20, 60)),
+    "faulty: only the middle step is off, by 30%": ("", {"steps": STEP}, wide(20, 20, 30)),
     "faulty: a lead of 8% is only step error": ("AB", {"arms": ["A", "B"], "steps": STEP}, plans((100, 100), off=(4, -4), sd=5)),
     "faulty: a lead of 8% turns round": ("B", {"arms": ["A", "B"], "steps": STEP}, plans((97, 103), off=(7, -7), sd=5)),
     "faulty: another order turns the lead round": ("AB", {"arms": ["A", "B"], "params": {"order": "shuffled"}, "order": ORDER}, plans((104, 96), turned=(-8, 8), sd=5)),
@@ -87,6 +96,7 @@ CASES = {  # name: (the options that are truly best, trust file, model)
 
 SIZES = {  # name: (trust file, model that is off by so much at the coarse step, largest size to try, how to print it)
     "one number: its mean changes by": ({"steps": STEP}, lambda d: lambda r, arm, dt, order: {"x": 50 + 10 * d * (dt == 1) + r.gauss(0, 10)}, 5, "{:.2f} times the spread between runs"),
+    "one number: the spread between its runs shrinks by": ({"steps": STEP}, lambda d: wide(40, 40 * (1 - d)), 1, "{:.0%}"),
     "three options, two steps, two orders: one mean changes by": (MANY, lambda d: lambda r, arm, dt, order: {"x": 50 + 10 * d * (dt == 1 and arm == "C") + r.gauss(0, 10)}, 5, "{:.2f} times the spread between runs"),
     "a claim that held in every run now holds in": ({"steps": STEP, **CLAIM}, lambda d: claim(1, 1 - d), 1, "{:.0%} less of them"),
     "a claim that held in every run, among three options, now holds in": ({**MANY, **CLAIM}, lambda d: lambda r, arm, dt, order: {"x": {"A": 90, "B": 95, "C": 120}[arm] + r.gauss(0, 5), "ok": int(arm != "C" or dt == 1 or r.random() > d)}, 1, "{:.0%} less of them"),

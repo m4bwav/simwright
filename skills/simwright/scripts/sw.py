@@ -38,7 +38,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 WORKERS = max(2, min(24, (os.cpu_count() or 4) - 2))
 DUST = 1e-12  # what adding up floating-point numbers leaves behind, as a share of their size
-LUCK = 0.01  # the chance that a whole check fails an honest model because its runs happened to differ
+LUCK = 0.01  # the chance that a whole check fails an honest model because its runs happened to differ: this for means, claims and leads, as much again for spreads
 CHECKS = ["repeat", "step", "ledger", "always", "extremes", "order", "known", "seeds"]
 WHY_SKIPPED = {
     "step": "no \"steps\": the result may depend on the step size",
@@ -418,8 +418,8 @@ def summary(rows, spec):
     fixed = isinstance(spec.get("seeds"), str)
     rows = rows[:1] if fixed else rows  # without randomness they are copies of one run
     v = [r[spec["metric"]] for r in rows]
-    n, sd = len(v), st.stdev(v) if len(v) > 1 else 0.0
-    s = sorted(v)
+    n, s = len(v), sorted(v)
+    sd = 0.0 if math.isclose(s[0], s[-1], rel_tol=DUST) else st.stdev(v)
     out = {"n": n, "mean": st.mean(v), "sd": sd, "half95": luck(v, 0.05) if n > 1 else None,
            "min": s[0], "p10": s[int(0.1 * (n - 1))], "p90": s[-1 - int(0.1 * (n - 1))], "median": st.median(v), "max": s[-1]}
     if spec.get("holds"):
@@ -549,7 +549,8 @@ def differs(old, new, spec, m=1):
     """How two verdicts differ, their runs paired by seed, in a check that makes m such comparisons: what turns the conclusion, what else
     moved, what turns it but may be luck, and which options have come so near to the best that it may lead by a step error alone. A change
     below the tolerance is none, unless another option takes the lead. Last, for the mean that luck hides most: the change that would not
-    show as a share of it and as a number, and whether that is five times the tolerance."""
+    show as a share of it and as a number, and whether that is five times the tolerance. A spread that changes counts like a mean: how
+    bad it can get may be all step error while the mean stays."""
     turned, moved, maybe, near, need, k, top = [], [], [], [], spec.get("need", 0.95), len(old["_vals"]), old["best"]
     miss, pair, hidden = LUCK / (m * (k * (2 if old["_held"] else 1) + k - 1)), 0.05 / max(1, k * (k - 1)), (0.0, 0.0, False)
     size = {a: max(abs(st.mean(x)), abs(st.mean(new["_vals"][a]))) for a, x in old["_vals"].items()}
@@ -583,11 +584,21 @@ def differs(old, new, spec, m=1):
         d, move, _ = lead(x, y, miss)
         chance = luck(d, miss)
         shows = max(room[a], chance)
+        far, close, ends = apart(x), apart(y), [v["arms"][a][k] for v in (old, new) for k in ("p10", "p90")]
+        d, wider, _ = lead(far, close, miss)
         if abs(move) > shows:
             moved.append(f"{label(a)}mean goes from {short(st.mean(x))} to {short(st.mean(y))}")
+        elif abs(wider) > max(luck(d, miss), spec.get("tol", 0.05) * max(st.mean(far), st.mean(close))) and max(abs(ends[0] - ends[2]), abs(ends[1] - ends[3])) > room[a]:
+            moved.append("{}most runs lie between {} and {}, then between {} and {}".format(label(a), *map(short, ends)))
         if size[a]:
             hidden = max(hidden, (shows / size[a], shows, chance > 5 * room[a]))
     return turned, moved, maybe, near, hidden
+
+
+def apart(v):
+    """How far each run lies from the middle one: a run, for half way between 0 and 100 every run would be 50 away and luck nothing."""
+    middle = st.median_low(v)
+    return [abs(x - middle) for x in v]
 
 
 def label(arm):
@@ -647,7 +658,7 @@ def run_checks(spec, folder):
         """What comparisons that found nothing may have missed, and whether they could tell at all (None if not)."""
         share, size, wide = hidden
         if not (single and wide):
-            return "" if share < 0.0501 else f"a change in a mean below {share:.0%} would not show" if share < 1 else "even a doubled mean would not show", True
+            return "" if share < 0.0501 else f"a change in a mean below {short(size, 2) if share >= 1 else format(share, '.0%')} would not show" if size < math.inf else "even a doubled mean would not show", True
         more = 1.3 * n * (share / 5 / max(spec.get("tol", 0.05), spec.get("tol_abs", 0) * share / size)) ** 2 if n > 1 else 20
         more = f"Use more seeds, about {math.ceil(more / 10) * 10}, or set" if more < 1000 else "Set"
         return f"runs differ so much that {spec['metric']} could be {short(size, 2)} ({share:.0%}) off {where} without a sign of it. {more} \"tol_abs\" to the change that matters", None
@@ -671,20 +682,24 @@ def run_checks(spec, folder):
             last = levels[-1][1]
             turned, moved, maybe, near, hidden = differs(base, last, spec, looks)
             why, still = turned + moved + maybe, any(differs(levels[-2][1], last, spec, looks)[:3])
+            odd = [] if why or len(levels) < 3 else sum(differs(base, levels[1][1], spec, 10 * looks)[:2], [])  # for a tenth of the luck
+            if odd:  # the last size agrees with the first and the middle one does not
+                why = [f"at {short(levels[1][0])} only: " + ", ".join(odd) + "; look for an event that some step sizes miss"]
+            elif why and still:
+                why[-1] += " (still moving at the smallest step)"
             if idle and s.get("same_ok"):
                 notes.append(f"{s['param']} changes nothing, says the model's author: {s['same_ok']}")
             elif idle:
                 ok, sure, why = False, True, [IDLE.replace("output", "output apart from " + ", ".join(sorted(felt))) if felt else IDLE]
             elif why:
-                ok, sure, settled = False, sure or bool(turned + moved), last
+                ok, sure, settled = False, sure or bool(turned + moved + odd), settled if odd else last
             else:
                 later, blur = {**dict.fromkeys(near, f"at {s['param']} {short(levels[-1][0])}"), **later}, max(blur, hidden)
                 notes.append(unmoved(sorted(felt), f"at every {s['param']}", spec))
             parts.append({"param": s["param"], "tried": [v for v, _ in levels], "changed": why, "settled": not still, "at": [public(l) for _, l in levels]})
         note, told = unseen(blur, "at a smaller step")
         res["step"] = {"pass": ok and told, "says": "; ".join(filter(None, ["smaller steps give the same conclusion" if told else "", *notes, note])) if ok else
-                       ("UNRELIABLE" if sure else "CANNOT TELL") + " at this step: " + "; ".join(f"{p['param']} {short(p['tried'][0])} to {short(p['tried'][-1])}: " + ", ".join(p["changed"]) +
-                       ("" if p["settled"] else " (still moving at the smallest step)") for p in parts if p["changed"]), "steps": parts}
+                       ("UNRELIABLE" if sure else "CANNOT TELL") + " at this step: " + "; ".join(f"{p['param']} {short(p['tried'][0])} to {short(p['tried'][-1])}: " + ", ".join(p["changed"]) for p in parts if p["changed"]), "steps": parts}
 
     if traced:
         if not spec.get("trace_args"):
@@ -778,7 +793,7 @@ def run_checks(spec, folder):
     elif n > 1 and not m.lucky:
         res["seeds"] = {"pass": False, "says": "every seed gives exactly the same output. Either {seed} never reaches the generator, or no number printed depends on luck: then print one that does. If the model has no randomness, say so in words: \"seeds\": \"no randomness, because ...\""}
     else:
-        res["seeds"] = {"pass": n >= 20, "says": f"{n} seeds per arm" + ("" if n >= 20 else "; a draft, use 20 or more for an answer") + "".join(f"; {x}" for x in [unmoved(changes({a: r[:1] * n for a, r in base_runs.items()}, base_runs), "with every seed", spec)] if x)}
+        res["seeds"] = {"pass": n >= 20, "says": f"{n} seeds per arm" + ("" if n >= 20 else "; a draft, use 20 or more for an answer") + "".join(f"; {x}" for x in [unmoved(changes({a: r[:1] * n for a, r in base_runs.items()}, base_runs), "with every seed", spec)] if x and n > 1)}
 
     base["caught_up"] = {a: where for a, where in later.items() if a not in base["ties"]}
     base["ties"] += base["caught_up"]

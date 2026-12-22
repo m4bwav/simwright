@@ -1,7 +1,7 @@
 # simwright handoff
 
 Status: 0.1.1 is public (2026-12-21) and the name simwright is final. `main` holds unreleased changes (top of the [changelog](../skills/simwright/CHANGELOG.md)).
-Next work: faults that a second independent review found in `sw.py`, then release 0.2.0. Still open: a worst case can rest on a step fault while the mean does not move. A balance in very small units always passes.
+Next work: faults that a second independent review found in `sw.py`, then release 0.2.0. Still open: a balance in very small units always passes.
 
 - Before relying on "passes its tests", rerun `python -m unittest discover -s tests` (up to two minutes).
 - How results are compared was measured, not guessed: `python tests/rates.py` (three minutes) tells how often a check is wrong about models whose truth is known, `--sizes` which change it finds, `--script` compares with another `sw.py`. Run it before and after a change to a limit or a ranking.
