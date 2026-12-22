@@ -18,8 +18,8 @@ def case(name, command):
     print(f"### {name}\n$ {command}\n{text}\nexit {r.returncode}\n")
 
 
-LEAK = {"question": "How many of 12 settlers live through 112 days with two farms?",
-        "run": "python colony.py --farms 2 --seed {seed}", "metric": "survivors",
+LEAK = {"question": "How many of 12 settlers live through 112 days with one farm?",
+        "run": "python colony.py --farms 1 --seed {seed}", "metric": "survivors",
         "steps": "one step is one day of eating", "seeds": 30, "trace_args": ["--trace", "{trace}"],
         "ledgers": [{"stock": "store", "in": ["harvested"], "out": ["eaten", "spoiled"], "start": 120}]}
 shutil.copy(rel / "tests/fixtures/leak/colony.py", work / "colony.py")

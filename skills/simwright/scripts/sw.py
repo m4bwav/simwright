@@ -300,7 +300,7 @@ def balance(rows, led):
             drift += gap
             if abs(gap) > room:
                 bad.append(entry(i, r, gap))
-            elif slow is None and not bad and abs(drift) > max(room * max(1.0, 0.1 * math.sqrt(i + 1)), written * math.sqrt(i + 1)):
+            elif slow is None and not bad and abs(drift) > max(room * max(1.0, 0.1 * math.sqrt(i + 1)), min(written, room) * math.sqrt(i + 1)):
                 slow = entry(i, r, drift, why="each row is within tolerance but the running total is not")
         prev = x[led["stock"]]
     return bad or ([slow] if slow else [])
@@ -310,8 +310,12 @@ def rounding(rows, led):
     """How far off a row can be only because the trace was written with few decimals."""
     room = 0.0
     for n in [led["stock"], led["stock"]] + led.get("in", []) + led.get("out", []):
-        places = max((len(r[n].split(".")[1]) for r in rows if r[n] and re.fullmatch(r"-?\d+\.\d+", r[n])), default=0)
-        room += 0.5 * 10 ** -places if 0 < places < 7 else 0
+        places = 0
+        for r in rows:
+            m = re.fullmatch(r"[-+]?\d+(?:\.(\d+))?(?:[eE]([-+]?\d+))?", r[n] or "")
+            if m:
+                places = max(places, len(m.group(1) or "") - int(m.group(2) or 0))
+        room += 0.5 * 10 ** -places if places > 0 else 0
     return room
 
 
