@@ -404,8 +404,11 @@ class Shape(unittest.TestCase):
                 with self.subTest(bad), self.assertRaisesRegex(sw.Bad, word):
                     t.write_text(json.dumps({"question": "q", "run": "python m.py {seed}", "metric": "x", **bad}))
                     sw.load_spec(t)
-            t.write_text(json.dumps({"question": "q", "run": "python m.py {seed}", "metric": "x", "steps": [{**dt, "_unit": "days"}], "order": None, "known": []}))
-            sw.load_spec(t)
+            t.write_text(json.dumps({"question": "q", "run": "python m.py {seed}", "metric": "x", "steps": [{**dt, "_unit": "days"}], "known": [], "holds": None, "seeds": None, "order": None}))
+            self.assertEqual(set(sw.load_spec(t)[0]), {"question", "run", "metric", "steps", "known"}, "null is the same as leaving it out")
+            t.write_text("[]")
+            with self.assertRaisesRegex(sw.Bad, "one JSON object"):
+                sw.load_spec(t)
 
     def test_a_reason_is_not_a_rule(self):
         for text in ("a step is a day", "nothing is negative", "no stock", "rows hold text -> no rule"):

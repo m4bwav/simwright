@@ -700,15 +700,15 @@ RULES = [  # keys, what their value must be, and that in words
     ("seeds", lambda v: reason(v) or type(v) is int and v >= 1, "is a whole number, 1 or more, or the reason in words why the model has no randomness"),
     ("need", lambda v: number(v) and 0 < v <= 1, "is a number above 0 and at most 1: the share of the runs"),
     ("arms", lambda v: isinstance(v, list) and all(isinstance(x, str) or number(x) for x in v) and len(set(map(str, v))) == len(v), "is a list of names or numbers, each one different"),
-    ("always", lambda v: isinstance(v, str) or isinstance(v, list) and all(isinstance(x, str) for x in v), "is a list of rules such as \"store >= 0\""),
-    ("steps", lambda v: not v or isinstance(v, str) or all(number(x["value"]) and x["value"] > 0 and x.get("kind", "per") == "per" and reason(x.get("same_ok", "none")) for x in v),
+    ("always", lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v), "is a list of rules such as \"store >= 0\""),
+    ("steps", lambda v: all(number(x["value"]) and x["value"] > 0 and x.get("kind", "per") == "per" and reason(x.get("same_ok", "none")) for x in v),
      "has a \"value\" above 0; its \"kind\" is \"per\" or left out, its \"same_ok\" a reason in words"),
-    ("order", lambda v: not v or isinstance(v, str) or isinstance(v["values"], list) and reason(v.get("same_ok", "none")), "has a list of \"values\"; its \"same_ok\" is a reason in words"),
-    ("ledgers", lambda v: not v or isinstance(v, str) or all(isinstance(x.get(k, []), list) for x in v for k in ("in", "out")) and all(number(x.get(k, 0)) for x in v for k in ("start", "tol_abs")) and all(share(x.get("tol", 0)) for x in v),
+    ("order", lambda v: isinstance(v["values"], list) and reason(v.get("same_ok", "none")), "has a list of \"values\"; its \"same_ok\" is a reason in words"),
+    ("ledgers", lambda v: all(isinstance(x.get(k, []), list) for x in v for k in ("in", "out")) and all(number(x.get(k, 0)) for x in v for k in ("start", "tol_abs")) and all(share(x.get("tol", 0)) for x in v),
      "has lists of columns under \"in\" and \"out\", a number under \"start\" and \"tol_abs\", and under \"tol\" a share below 1: 5% is 0.05"),
-    ("extremes", lambda v: not v or isinstance(v, str) or all(isinstance(x["set"], dict) and x["set"] and isinstance(x["expect"], str) and isinstance(x.get("arms", []), list) and reason(x.get("same_ok", "none")) for x in v),
+    ("extremes", lambda v: all(isinstance(x["set"], dict) and x["set"] and isinstance(x["expect"], str) and isinstance(x.get("arms", []), list) and reason(x.get("same_ok", "none")) for x in v),
      "has an object under \"set\" that says what to change, and a rule under \"expect\"; its \"arms\" is a list, its \"same_ok\" a reason in words"),
-    ("known", lambda v: not v or isinstance(v, str) or all(isinstance(x.get("set", {}), dict) and share(x.get("tol", 0)) and (number(x.get("value")) or "answer" in x and "args" in x) for x in v),
+    ("known", lambda v: all(isinstance(x.get("set", {}), dict) and share(x.get("tol", 0)) and (number(x.get("value")) or "answer" in x and "args" in x) for x in v),
      "has a number under \"value\", or an \"answer\" with its \"args\"; \"set\" is an object, \"tol\" a share below 1: 5% is 0.05"),
 ]
 
@@ -719,6 +719,9 @@ def load_spec(path, seeds=None):
         spec = json.loads(p.read_text(encoding="utf-8-sig"))
     except (OSError, ValueError) as e:
         raise Bad(f"cannot read {path}: {e}")
+    if not isinstance(spec, dict):
+        raise Bad(f"{p.name} must hold one JSON object")
+    spec = {k: v for k, v in spec.items() if v is not None}  # null is the same as leaving it out
     for need in ("question", "run", "metric"):
         if need not in spec:
             raise Bad(f"{p.name} needs \"{need}\"")
@@ -750,7 +753,8 @@ def load_spec(path, seeds=None):
             raise Bad(f"\"{key}\" has unknown keys {odd}; it takes {needs + may}")
     for keys, ok, rule in RULES:
         for key in keys.split():
-            if key in spec and not ok(spec[key]):
+            waived = key in SKIPPABLE and (not spec.get(key) or isinstance(spec[key], str))
+            if key in spec and not waived and not ok(spec[key]):
                 raise Bad(f"\"{key}\" {rule}; it is {json.dumps(spec[key])[:120]}")
     if isinstance(spec.get("always"), str) and is_rule(spec["always"]):
         raise Bad(f"\"always\" is a list of rules: [\"{spec['always']}\"]. A plain string means the check does not apply")
