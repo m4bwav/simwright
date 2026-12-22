@@ -1,4 +1,4 @@
-import contextlib, io, json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
+import contextlib, ctypes, io, json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -851,6 +851,83 @@ class Honest(unittest.TestCase):
         self.assertEqual(self.go(kept, "{seed}", head=self.PLAIN)[1]["failed"], ["repeat"])
         cache = "import os\nos.path.exists('c') or open('c','w').write('made once')\n" + self.ANY
         self.assertNotIn("one at a time", self.go(cache, "{seed}", head=self.PLAIN)[2])
+
+
+class Units(unittest.TestCase):
+    """A stock in moles is the same stock as in nanomoles, and in every language that can write it. What its numbers cannot show is said."""
+
+    go, PLAIN, LED = Critic.go, Untested.PLAIN, {"stock": "food", "in": ["got"], "out": ["ate"]}
+
+    def store(self, unit=1.0, write=repr, lost=0.0, ticks=1, keep=float, got=lambda r: r.uniform(.5, 1.5), ate=lambda r: r.uniform(.5, 1.5)):
+        """300 days of a store of about 50 units that changes so many times a day. `keep` is how the model holds a number; the share `lost` vanishes every day."""
+        rng, food = random.Random(1), keep(50 * unit)
+        start, rows = food, []
+        for day in range(300):
+            come, go, more, less = 0.0, 0.0, keep(got(rng) * unit / ticks), keep(ate(rng) * unit / ticks)
+            for _ in range(ticks):
+                food, come = keep(food + more), keep(come + more)
+                food, go = keep(food - less), keep(go + less)
+            food = keep(food - food * lost)
+            rows.append({"day": str(day), "food": write(food), "got": write(come), "ate": write(go)})
+        return rows, {**self.LED, "start": start}
+
+    def test_a_ledger_in_any_unit_and_format(self):
+        def single(x):
+            return ctypes.c_float(x).value
+
+        def digits(n):
+            return lambda x: f"{x:.{n}g}"
+        for name, write, keep, ticks in (("every digit", repr, float, 1), ("C", digits(6), float, 1), ("C#", digits(7), single, 60), ("32 bits", digits(9), single, 200)):
+            for unit in (1e-18, 1e-9, 1, 1e6):
+                with self.subTest(name, unit=unit):
+                    self.assertEqual(sw.balance(*self.store(unit, write, 0, ticks, keep)), [])
+                    self.assertNotIn("why", sw.balance(*self.store(unit, write, 1e-3, ticks, keep))[0])
+        self.assertIn("write every digit", sw.balance(*self.store(1, digits(6), 0, 200, single))[0]["why"], "six digits do not show 32 bits")
+        rows = [{**r, **{k: repr(float(r[k]) * 1e-15) for k in ("food", "got", "ate")}} for r in Ledger.rows(self, [(7, 5)])]
+        self.assertEqual(sw.balance(rows, {**self.LED, "start": 1e-14}), [{"row": 7, "day": "7", "gap": 5e-15}])
+
+    def test_a_flow_that_comes_back(self):
+        """A third of a unit a day, written as 0.33, is wrong by as much every day. A tenth is right, and hides nothing."""
+        for name, write, got, ate, small in (("a third", lambda x: f"{x:.2f}", lambda r: 1 / 3, lambda r: r.uniform(0, .6), 1e-3),
+                                             ("tenths", repr, lambda r: r.randrange(5, 15) / 10, lambda r: 1.0, 1e-5)):
+            with self.subTest(name):
+                self.assertEqual(sw.balance(*self.store(1, write, 0, got=got, ate=ate)), [])
+                self.assertTrue(sw.balance(*self.store(1, write, small, got=got, ate=ate)))
+        rows, led = self.store()
+        rounded = [{**r, "got": f"{float(r['got']):.1f}"} for r in rows]  # one column of three: these might be exact tenths, so it fails and says what to do
+        self.assertIn("write every digit", sw.balance(rounded, led)[0]["why"])
+
+    def test_what_few_digits_hide_is_said(self):
+        body = ("w=open(sys.argv[4],'w') if len(sys.argv)>4 else None\nf=float(sys.argv[2])\nif w: w.write('t,f,a,b\\n')\nfor t in range(60):\n a,b=rng.uniform(.5,1.5),rng.uniform(.5,1.5)\n"
+                " f+=a-b-float(sys.argv[3])\n if w: w.write('%d,%.1f,%.1f,%.1f\\n' % (t,f,a,b))\nif w: w.close()\nprint(json.dumps({'x':f}))")
+        off = r"f is off by up to \d\.?\d* \(\d+(\.\d+)?% of the largest number in its ledger\)"
+        for start, lost, word, says in ((500, 0, 2, rf"^every total balances at every row \(.*\); {off}, which few digits or 32-bit numbers explain$"),
+                                        (9, 0, 1, rf"^cannot tell whether every total balances: {off}\. .* so would a small leak: write every digit"), (500, .5, 0, "^LEAK: seed 1: f is off by -0.")):
+            code, rep, out = self.go(body, "{seed} {start} {lost}", head=self.PLAIN, params={"start": start, "lost": lost}, steps="none", trace_args=["{trace}"],
+                                     ledgers=[{"stock": "f", "in": ["a"], "out": ["b"], "start": start}])
+            self.assertEqual((code, rep["verdict"]), (word == 0, sw.VERDICTS[word]), out)
+            self.assertRegex(rep["not_run"]["ledger"] if word == 1 else rep["checks"]["ledger"]["says"], says)
+
+    def test_the_ledger_command_says_it_too(self):
+        for unit, digits, lost, code, passed, note in ((1e-9, 17, 0, 0, True, None), (1, 6, 0, 0, True, "food is off by up to"), (1, 2, 0, 0, None, "so would a small leak"), (1e-9, 17, 1e-3, 1, False, None)):
+            rows, led = self.store(unit, lambda x: f"{x:.{digits}g}", lost)
+            with tempfile.TemporaryDirectory() as t:
+                trace = pathlib.Path(t, "t.csv")
+                trace.write_text("\n".join([",".join(rows[0]), *(",".join(r.values()) for r in rows)]))
+                got, out, err = cli("ledger", trace, "--stock", "food", "--in", "got", "--out", "ate", "--start", led["start"])
+            said = json.loads(out)
+            self.assertEqual((got, said["pass"], said["total_gap"] < 0), (code, passed, passed is False), out + err)
+            self.assertIn(note, said["note"]) if note else self.assertIsNone(said["note"])
+
+    def test_an_answer_too_small_to_tell_from_dust(self):
+        body, args, dust = "print(json.dumps({'x':float(sys.argv[3])*(1+(dt<1))*(1+rng.random()/9)}))", "{seed} {dt} {unit}", "too small to tell"
+        for unit, twice, word in (("1", "2", 0), ("1e-9", "2e-9", 0), ("1e-15", "2e-15", 1)):  # x doubles at a smaller step
+            code, rep, out = self.go(body, args, steps=Critic.DT, params={"unit": unit}, ledgers="none")
+            self.assertEqual((code, rep["verdict"], dust in out), (word == 0, sw.VERDICTS[word], word == 1), out)
+            out = self.go(body, args, ("sweep", "--set", f"unit={unit},{twice}"), params={"dt": 1})[2]
+            self.assertEqual((dust in out, "not separable" in out), (word == 1, word == 1), out)
+        for value, code in ((1.05e-15, 0), (3e-15, 1)):
+            self.assertEqual(self.go(body, args, params={"unit": 1e-15, "dt": 1}, known=[{"metric": "x", "value": value, "tol": .05, "source": "test"}])[0], code)
 
 
 class Comparing(unittest.TestCase):

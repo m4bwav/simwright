@@ -14,6 +14,8 @@ Exit codes: 0 no check failed (the report may still say CHECKS INCOMPLETE), 1 a 
 """
 import argparse
 import csv
+import ctypes
+import decimal
 import functools
 import hashlib
 import itertools
@@ -51,6 +53,7 @@ SKIPPABLE = {"steps": "step", "ledgers": "ledger", "always": "always", "extremes
 SHAPES = {"steps": ("param value", "kind whole same_ok"), "ledgers": ("stock", "in out start tol tol_abs"), "extremes": ("set expect", "arms same_ok"),
           "order": ("param values", "same_ok"), "known": ("metric", "answer args value source arm set tol tol_abs")}
 VERDICTS = ("DO NOT USE YET", "CHECKS INCOMPLETE", "PASSED THE CHECKS LISTED")
+CURE = "write every digit, and keep the stock in 64 bits"
 IDLE = "every run gives exactly the same output, so the setting may not be wired into the model. If it should change nothing, say why in \"same_ok\""
 
 
@@ -174,29 +177,39 @@ def verdict(runs, spec, by=None):
     return {"best": top, "ties": ties, "judged_by": by, "claim": claim, "twins": twins, "arms": sums, "_vals": vals, "_held": held, "_score": score, "_pool": pool, "_rows": runs}
 
 
+def dusty(sums, spec):
+    """A note on a result so small that rounding dust could be all of it. No comparison sees how much it changes."""
+    most = max(abs(s[k]) for s in sums for k in ("min", "max"))
+    return f"{spec['metric']} is {short(most, 2)} at most, too small to tell from rounding dust. If it is a real amount, print it in a smaller unit; if it should be 0, round it in the model" if 0 < most < 20 * DUST and spec.get("tol_abs", 0) < DUST else ""
+
+
 def public(v):
     return v and {k: x for k, x in v.items() if not k.startswith("_")}
 
 
 # ---------- checks ----------
 
-def balance(rows, led):
-    """Rows where the stock change differs from in minus out, plus a slow leak that only shows in the running total."""
+def balance(rows, led, hazy=None):
+    """Rows where the stock change differs from in minus out, or else the row where the running total does. Every limit is a share of the
+    numbers in the trace, so the unit does not matter. What their precision explains is no leak; the most of it goes in `hazy`, by stock:
+    the share of its largest number, and the amount."""
     names = [led["stock"]] + led.get("in", []) + led.get("out", [])
     if len(rows) <= ("start" not in led):
         raise Bad(f"nothing to compare for {led['stock']}: the trace has {len(rows)} row(s)" + ("" if "start" in led else ", and \"start\" does not say what came before"))
     for n in names:
         if n not in rows[0]:
             raise Bad(f"trace has no column '{n}'; it has {list(rows[0])}")
-    first_col = list(rows[0])[0]
-    bad, prev, drift, slow = [], led.get("start"), 0.0, None
-    written = rounding(rows, led)
+    first_col, tol, least = list(rows[0])[0], max(led.get("tol", 1e-6), DUST), led.get("tol_abs", 0)
+    seen, end, prev, total, big, often = [], [], led.get("start"), 0.0, 0.0, []
 
-    def entry(i, r, gap, **more):
-        e = {"row": i + 1}
-        if first_col not in ("row", "gap", "why"):
-            e[first_col] = r[first_col]
-        return {**e, "gap": round(gap, 6), **more}
+    def entry(i, gap, **more):
+        return {"row": i + 1, **({} if first_col in ("row", "gap", "why") else {first_col: rows[i][first_col]}), "gap": float(f"{gap:.6g}"), **more}
+
+    def off(blur, creep, lost=0.0):
+        """What is off by more than the tolerance and what `precision` explains."""
+        return [entry(i, gap) for i, gap, size, big, _ in seen if abs(gap) > max(tol * size, least, DUST * big) + blur[i] + lost * size] or [
+            entry(i, total, why="each row is within tolerance but the running total is not") for i, _, _, big, total in seen
+            if abs(total) > max(tol * big, least) * max(1.0, 0.1 * math.sqrt(i + 1)) + creep[i] + lost * big * (i + 1)][:1]
     for i, r in enumerate(rows):
         if not (r[led["stock"]] or "").strip():
             raise Bad(f"trace row {i + 1} has nothing under '{led['stock']}'. Write the stock in every row; some tools leave a cell blank for NaN")
@@ -205,32 +218,61 @@ def balance(rows, led):
         except ValueError:
             raise Bad(f"trace row {i + 1} has a value that is not a number: {[r[n] for n in names]}")
         if not all(math.isfinite(v) for v in x.values()):
-            bad.append(entry(i, r, 0.0, why="a value is nan or infinite"))
+            end, rows = [entry(i, 0.0, why="a value is nan or infinite")], rows[:i]
             break
         if prev is not None:
             gap = x[led["stock"]] - prev - sum(x[n] for n in led.get("in", [])) + sum(x[n] for n in led.get("out", []))
-            size = max(1.0, abs(prev), *(abs(v) for v in x.values()))
-            room = max(led.get("tol", 1e-6) * size, led.get("tol_abs", 0), written if written <= 1e-4 else 0)
-            drift += gap
-            if abs(gap) > room:
-                bad.append(entry(i, r, gap))
-            elif slow is None and not bad and abs(drift) > max(room * max(1.0, 0.1 * math.sqrt(i + 1)), min(written, room) * math.sqrt(i + 1)):
-                slow = entry(i, r, drift, why="each row is within tolerance but the running total is not")
+            size = max(abs(prev), *(abs(v) for v in x.values()))
+            total, big = total + gap, max(big, size)
+            seen.append((i, gap, size, big, total))
+            if any(x[n] for n in names[1:]):
+                often.append(abs(gap) > DUST * big)
         prev = x[led["stock"]]
-    return bad or ([slow] if slow else [])
+    exact = [0.0] * len(rows)
+    bad = off(exact, exact)
+    if bad and sum(often) >= 0.05 * len(often):  # few digits and 32 bits leave an error in many rows; one that comes once is a leak
+        bad = off(*precision(rows, led))
+        if bad and not off(*precision(rows, led, doubt=True)):
+            bad[0]["why"] = "; ".join(filter(None, [bad[0].get("why"), f"few digits or 32-bit numbers could explain it: {CURE}"]))
+        elif not bad and hazy is not None:
+            most = max(abs(x) for s in seen for x in (s[1], s[4]))
+            hazy[led["stock"]] = max(hazy.get(led["stock"], (0, 0)), (most / big, most))
+    return bad + end
 
 
-def rounding(rows, led):
-    """How far off a row can be only because the trace was written with few decimals."""
-    room = 0.0
-    for n in [led["stock"], led["stock"]] + led.get("in", []) + led.get("out", []):
-        places = 0
-        for r in rows:
-            m = re.fullmatch(r"[-+]?\d+(?:\.(\d+))?(?:[eE]([-+]?\d+))?", r[n] or "")
-            if m:
-                places = max(places, len(m.group(1) or "") - int(m.group(2) or 0))
-        room += 0.5 * 10 ** -places if places > 0 else 0
-    return room
+def precision(rows, led, doubt=False):
+    """What the writing of its numbers explains in a trace: how far off each row can be, and the running total at each row, because of few
+    digits; and the share of a stock in 32 bits that a row can lose, by adding small amounts to it. Flows with fewer digits than the rest,
+    such as 0.25 beside 50.1234, count as exact, and 32 bits have to show; with `doubt` it is the other way round."""
+    stock, blur, creep, told = led["stock"], [0.0] * len(rows), [0.0] * len(rows), {}
+    cells = {n: [decimal.Decimal(r[n] or 0) for r in rows] for n in [*led.get("in", []), *led.get("out", []), stock]}
+    if all(d == d.to_integral_value() for x in cells.values() for d in x) and not any("e" in (r[n] or "").lower() for r in rows for n in cells):
+        return blur, creep  # whole numbers are exact
+    ends = {n: [d.as_tuple().exponent for d in x] for n, x in cells.items()}  # the place of the last digit
+    digits = {n: max(len(d.as_tuple().digits) for d in x) for n, x in cells.items()}
+    most_digits, finest = max(digits.values()), min(map(min, ends.values()))
+    for n, x in cells.items():
+        last, size, repeats = min(ends[n]), [abs(float(d)) for d in x], len(x) / len(set(x))
+        half = [0.5 * 10.0 ** max(last, d.adjusted() + 1 - digits[n] if d else last) for d in x]
+        for i, (now, before, most) in enumerate(zip(half, half[:1] + half, itertools.accumulate(half, max))):
+            if n == stock:
+                blur[i] += now + before
+                creep[i] += 2 * most
+            elif doubt or digits[n] == most_digits or last == finest:
+                blur[i] += now
+                creep[i] += most * min(i + 1, 3 * math.sqrt((i + 1) * repeats))  # a random walk, but an amount that comes back is wrong by as much each time
+        # how many of its numbers have digits enough to show 32 bits, or -1 when one does not fit in 32
+        told[n] = sum(v * 2 ** -24 > 0.5 * 10.0 ** d.normalize().as_tuple().exponent for v, d in zip(size, x)) if all(
+            abs(ctypes.c_float(v).value - v) <= 0.5001 * 10.0 ** end for v, end in zip(size, ends[n])) else -1
+    return blur, creep, 2e-4 * (told[stock] >= 0 and (doubt or sum(max(0, k) for k in told.values()) > 9))
+
+
+def explained(hazy):
+    """In words what few digits or 32-bit numbers explain in the ledgers, and whether it is so much that a leak could hide behind it."""
+    much = any(share > 0.01 for share, _ in hazy.values())
+    text = "; ".join(f"{n} is off by up to {short(most, 2)} ({short(100 * share, 2)}% of the largest number in its ledger)" for n, (share, most) in hazy.items())
+    return much, text and text + (f". Few digits or 32-bit numbers explain that, and so would a small leak: {CURE}" if much
+                                  else ", which few digits or 32-bit numbers explain")
 
 
 def read_csv(path):
@@ -433,7 +475,7 @@ def run_checks(spec, folder):
     if traced:
         if not spec.get("trace_args"):
             raise Bad("\"ledgers\" and \"always\" need \"trace_args\", for example [\"--trace\", \"{trace}\"]")
-        leaks, broken, lines, compared, moved, firsts = [], [], 0, Counter(), set(), {}
+        leaks, broken, lines, compared, moved, firsts, hazy = [], [], 0, Counter(), set(), {}, {}
         with tempfile.TemporaryDirectory() as tmp:
             jobs = [(a, s, os.path.join(tmp, f"{i}.csv")) for i, (a, s) in enumerate((a, s) for a in arms for s in seeds[:each])]
             with ThreadPoolExecutor(m.workers) as ex:
@@ -451,13 +493,11 @@ def run_checks(spec, folder):
                     if len(rows) <= ("start" not in led):  # one run in which nothing happens is fine, all of them are not
                         continue
                     compared[led["stock"]] += 1
-                    bad = balance(rows, led)
+                    bad = balance(rows, led, hazy)
                     if bad or len({r[led["stock"]] for r in rows}) > 1 or any(float(r[c] or 0) for r in rows for c in led.get("in", []) + led.get("out", [])):
                         moved.add(led["stock"])
-                    if bad and "why" not in bad[0] and all(abs(b["gap"]) <= rounding(rows, led) for b in bad):
-                        bad[0]["why"] = "no more than the trace's rounding: write full precision, or set tol_abs on the ledger"
                     if bad:
-                        leaks.append({"arm": a, "seed": s, "stock": led["stock"], "first": bad[0], "rows": len(bad), "total": round(sum(b["gap"] for b in bad), 4)})
+                        leaks.append({"arm": a, "seed": s, "stock": led["stock"], "first": bad[0], "rows": len(bad), "total": float(f"{sum(b['gap'] for b in bad):.6g}")})
                 given = {k: float(v) for k, v in {**m.base, "arm": a}.items() if isinstance(v, (int, float))}
                 for rule in spec.get("always", []):
                     hit = breaks(rows, rule, given)
@@ -469,7 +509,9 @@ def run_checks(spec, folder):
         if spec.get("ledgers") and not moved:
             res["ledger"] = {"pass": None, "says": "tested nothing: " + still}
         elif spec.get("ledgers"):
-            res["ledger"] = {"pass": not leaks, "says": f"every total balances at every row ({len(jobs)} runs traced, {lines} rows)" + "".join(f"; {x['stock']} row 1 not checked, no \"start\"" for x in spec["ledgers"] if "start" not in x) + (still and "; " + still) if not leaks else "LEAK: " + "; ".join(
+            much, note = explained(hazy)
+            good = [f"every total balances at every row ({len(jobs)} runs traced, {lines} rows)", *(f"{x['stock']} row 1 not checked, no \"start\"" for x in spec["ledgers"] if "start" not in x), still, note]
+            res["ledger"] = {"pass": False if leaks else None if much else True, "says": "; ".join(filter(None, good)) if not leaks and not much else "cannot tell whether every total balances: " + note if not leaks else "LEAK: " + "; ".join(
                 f"{label(l['arm'])}seed {l['seed']}: {l['stock']} is off by {l['first']['gap']:+g} first at row {l['first']['row']} ({', '.join(f'{k} {v}' for k, v in l['first'].items() if k not in ('row', 'gap'))}), {l['rows']} row(s), {l['total']:+g} in all" for l in leaks[:6]), "leaks": leaks}
         if spec.get("always"):
             res["always"] = {"pass": not broken, "says": "row rules hold" if not broken else "; ".join(f"{label(b['arm'])}\"{b['rule']}\" breaks at row {b['row']} (seed {b['seed']}): " + ", ".join(f"{k} {v:.6g}" for k, v in b["values"].items()) for b in broken[:6])}
@@ -510,7 +552,7 @@ def run_checks(spec, folder):
             for a, rows in m.many([k["arm"]] if "arm" in k else arms, seeds, k.get("set"), ([k["metric"]], [])).items():
                 v = [r[k["metric"]] for r in rows]
                 se = st.stdev(v) / math.sqrt(len(v)) if len(v) > 1 else 0
-                own = max(k.get("tol", 0.01) * abs(want), k.get("tol_abs", 0), DUST)
+                own = max(k.get("tol", 0.01) * abs(want), k.get("tol_abs", 0), DUST * abs(want or 1))
                 off, noisy = abs(st.mean(v) - want) > max(4 * se, own), want and 4 * se > max(own, 0.25 * abs(want))
                 line = f"{label(a)}{k['metric']} {st.mean(v):.5g} against {want:.5g} ({k.get('answer', k.get('source', 'given'))}), allowed {max(4 * se, own):.2g}"
                 (fails if off else dim if noisy else good).append(line + ("; too noisy to test, use longer runs or more seeds" if noisy and not off else ""))
@@ -663,6 +705,10 @@ def cmd_check(a):
     if len(base["twins"]) == len(base["arms"]) - 1 > 0:
         void.append("options")
         skipped["options"] = "tested nothing: every option gives exactly the same output in every run, so the option may not be wired into the model. If it is, print a number that it should change"
+    small = dusty(base["arms"].values(), spec)
+    if small:
+        void.append("scale")
+        skipped["scale"] = small
     failed = [c for c in CHECKS if c in res and not res[c]["pass"]]
     core = void + [c for c in ("step", "ledger") if c in skipped and c not in stated]
     word = VERDICTS[0 if failed else 1 if core else 2]
@@ -707,10 +753,12 @@ def cmd_ledger(a):
     led = {"stock": a.stock, "in": [x for x in a.inp.split(",") if x], "out": [x for x in a.out.split(",") if x], "tol": a.tol}
     if a.start is not None:
         led["start"] = a.start
-    bad = balance(read_csv(a.trace), led)
-    print(json.dumps({"pass": not bad, "stock": a.stock, "first": bad[0] if bad else None, "rows_off": len(bad),
-                      "total_gap": round(sum(b["gap"] for b in bad), 6), "all": bad[:20],
-                      "note": None if a.start is not None else "row 1 has nothing before it; pass --start to check it"}, indent=1))
+    hazy = {}
+    bad = balance(read_csv(a.trace), led, hazy)
+    much, note = explained(hazy)
+    print(json.dumps({"pass": False if bad else None if much else True, "stock": a.stock, "first": bad[0] if bad else None, "rows_off": len(bad),
+                      "total_gap": float(f"{sum(b['gap'] for b in bad):.6g}"), "all": bad[:20],
+                      "note": "; ".join(filter(None, [note, "" if a.start is not None else "row 1 has nothing before it; pass --start to check it"])) or None}, indent=1))
     return 1 if bad else 0
 
 
@@ -773,6 +821,9 @@ def cmd_sweep(a):
         pathlib.Path(a.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     for o, s in rows:
         print(f"{o}  {spec['metric']} {short(s['mean'])} (sd {short(s['sd'], 2)}, worst {short(s['max' if sign < 0 else 'min'])})" + (f"  holds {s['holds']:.0%}" if "holds" in s else ""))
+    small = dusty([s for _, s in rows], spec)
+    if small:
+        print(small)
     if len(rows) > 1 and idle:
         print("every setting gives exactly the same output, so none of them may be wired into the model")
     if n > 1 and not m.fixed and not m.lucky:
