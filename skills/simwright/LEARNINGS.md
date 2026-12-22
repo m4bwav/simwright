@@ -97,7 +97,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-012 · 2026-12-22 · A limit has to know the unit and the digits of the numbers it judges
 - Trigger: a pump that hid 1% of each dose passed in moles and failed in nanomoles, and more than a fifth of the honest traces with few digits or in 32 bits were called leaks
 - Hypothesis: the tolerance had only met stocks between 1 and 1,000 with every digit, as our own templates write them
-- Rule: try a new limit on the same trace times 1e-9 and times 1e9, written with 6 digits, 7 digits and 2 decimals, and in 32 bits, with the flows in 32 and in 64. Count how often a whole check is wrong: it reads 30 traces, so an error in 1 of 100 traces fails 1 check in 4
+- Rule: try a new limit on the same trace times 1e-9 and times 1e9, written with 6 digits, 7 digits and 2 decimals, and in 32 bits, with the flows in 32 and in 64. Count how often a whole check is wrong: it reads 30 traces, so an error in 1 of 100 traces fails 1 check in 4. For every new excuse, write first the faulty model that would hide behind it, such as a purse that drops its cents or a tank that is always full
 - Evidence: C-20261222-7, the tests in `Units`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
