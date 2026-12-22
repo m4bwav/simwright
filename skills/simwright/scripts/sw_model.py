@@ -147,7 +147,7 @@ def stop(pid, job):
         return KERNEL.TerminateJobObject(job, 1) or subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
     family, rows = {pid}, []  # its group, which a child stays in when its parent ends, and what went to another group, as `timeout` does
     with contextlib.suppress(OSError, ValueError):  # a small container has no ps
-        rows = [[*map(int, r.split())] for r in subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid="], capture_output=True, text=True).stdout.splitlines()]
+        rows = [[*map(int, r.split())] for r in subprocess.run(["ps", "-A", "-o", "pid=", "-o", "ppid=", "-o", "pgid="], capture_output=True, text=True).stdout.splitlines()]
     for _ in range(20):  # generations
         family |= {one for one, *links in rows if family & {*links}}
     for one in (-pid, *family):
@@ -168,7 +168,8 @@ def start(parts, folder, limit):
             job = job if KERNEL.AssignProcessToJobObject(job, ctypes.c_void_p(p._handle)) else None
             NT.NtResumeProcess(ctypes.c_void_p(p._handle))
         else:  # the same without jobs: a shell that waits for a word from us, and hears it when we are gone
-            guard = subprocess.Popen(["sh", "-c", f"read x || kill -9 -{p.pid}"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+            with contextlib.suppress(OSError):  # the smallest containers have none
+                guard = subprocess.Popen(["sh", "-c", f"read x || kill -9 -{p.pid}"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         out, err = p.communicate(timeout=limit)
     except BaseException:
         stop(p.pid, job)

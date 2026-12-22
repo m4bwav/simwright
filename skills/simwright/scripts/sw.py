@@ -255,18 +255,18 @@ def precision(rows, led, bits32, doubt=False):
         last, size, repeats = min(ends[n]), [abs(float(d)) for d in x], len(x) / len(set(x))
         half = [0.5 * 10.0 ** max(last, d.adjusted() + 1 - digits[n] if d else last) for d in x]
         for i, (now, before, most) in enumerate(zip(half, half[:1] + half, itertools.accumulate(half, max))):
-            if n == stock:
-                blur[i] += now + before
-                creep[i] += 2 * most
-            elif doubt or digits[n] == most_digits or last == finest:
-                blur[i] += now
-                creep[i] += most * min(i + 1, 3 * math.sqrt((i + 1) * repeats))  # a random walk, but an amount that comes back is wrong by as much each time
+            if n == stock or doubt or digits[n] == most_digits or last == finest:
+                blur[i] += now + before * (n == stock)
+                creep[i] += most * (2 if n == stock else min(i + 1, 3 * math.sqrt((i + 1) * repeats)))  # a random walk, but an amount that comes back is wrong by as much each time
         # how many of its numbers have digits enough to show 32 bits, or -1 when one does not fit in 32
         told[n] = sum(2.0 ** (math.frexp(v)[1] - 25) > 0.5 * 10.0 ** d.normalize().as_tuple().exponent for v, d in zip(size, x)) if all(
             abs(short - v) <= 0.5001 * 10.0 ** end for short, v, end in zip(array.array("f", size), size, ends[n])) else -1
+    # in the millions 32 bits go in large steps: equal changes within a row leave the stock (the last column) few digits, and jumps that share a factor
+    jumps = [int(b - a) for a, b in zip(size, size[1:])]
+    steps = max(size) > 1e6 and array.array("f", size).tolist() == size and sum(a and b and math.gcd(a, b) > 2 for a, b in zip(jumps, jumps[1:])) > len(jumps) / 2
     # seven digits show nothing, but where a large number and a small one both have seven, C# may have written them
-    seven = digits[stock] == 7 and len({d.as_tuple().exponent for x in cells.values() for d in x if len(d.as_tuple().digits) == 7}) > 1
-    return blur, creep, 2e-4 * (bits32 and told[stock] >= 0 and (doubt or seven or sum(max(0, k) for k in told.values()) > 9))
+    seven = (steps or digits[stock] == 7) and len({d.as_tuple().exponent for x in cells.values() for d in x if len(d.as_tuple().digits) == 7}) > 1
+    return blur, creep, 2e-4 * (bits32 and told[stock] >= 0 and (doubt or seven or steps and min(told.values()) < 0 or sum(max(0, k) for k in told.values()) > 9))
 
 
 def explained(hazy):
