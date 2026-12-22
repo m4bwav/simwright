@@ -13,8 +13,8 @@ sw_model.py, which belongs beside this file, runs the model; what its numbers su
 Exit codes: 0 no check failed (the report may still say CHECKS INCOMPLETE), 1 a check failed, 2 bad input or the model did not run.
 """
 import argparse
+import array
 import csv
-import ctypes
 import decimal
 import functools
 import hashlib
@@ -24,6 +24,7 @@ import math
 import os
 import pathlib
 import re
+import signal
 import statistics as st
 import sys
 import tempfile
@@ -263,7 +264,7 @@ def precision(rows, led, doubt=False):
                 creep[i] += most * min(i + 1, 3 * math.sqrt((i + 1) * repeats))  # a random walk, but an amount that comes back is wrong by as much each time
         # how many of its numbers have digits enough to show 32 bits, or -1 when one does not fit in 32
         told[n] = sum(v * 2 ** -24 > 0.5 * 10.0 ** d.normalize().as_tuple().exponent for v, d in zip(size, x)) if all(
-            abs(ctypes.c_float(v).value - v) <= 0.5001 * 10.0 ** end for v, end in zip(size, ends[n])) else -1
+            abs(short - v) <= 0.5001 * 10.0 ** end for short, v, end in zip(array.array("f", size), size, ends[n])) else -1
     return blur, creep, 2e-4 * (told[stock] >= 0 and (doubt or sum(max(0, k) for k in told.values()) > 9))
 
 
@@ -898,4 +899,5 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    signal.signal(signal.SIGINT, signal.SIG_DFL)  # Ctrl+C is the end at once, and the runs end with sw.py
     sys.exit(main())

@@ -1,4 +1,4 @@
-import contextlib, ctypes, io, json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
+import contextlib, io, json, math, os, pathlib, random, shutil, signal, struct, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -331,17 +331,68 @@ class Started(unittest.TestCase):
                     self.assertEqual(code, 2, out)
                     self.assertIn("cannot", out)
 
-    def test_endless_model_is_stopped_with_its_children(self):
+    # writes a file again and again; it ends by itself after 40 s, or when told to, so that a failed test leaves nothing behind
+    BEAT = """import pathlib, sys, time
+here, end = pathlib.Path(__file__).parent, time.time() + 40
+while time.time() < end and not (here / 'stop').exists():
+    (here / 'beat').write_text(str(time.time()))
+    time.sleep(.05)
+"""
+
+    @contextlib.contextmanager
+    def beating(self, body=BEAT, start=""):
+        """A folder with that model, and with start.py, another way to begin it."""
         with tempfile.TemporaryDirectory() as t:
-            t = self.folder(t, "import pathlib, time\np = pathlib.Path(__file__).with_name('beat')\nwhile True:\n    p.write_text(str(time.time()))\n    time.sleep(.05)")
-            code, out, took = self.check(t, "bin/model {seed}", timeout=2)
-            self.assertEqual(code, 2, out)
-            self.assertIn("ran past 2 s", out)
-            self.assertLess(took, 20)
-            time.sleep(.5)
-            last = (t / "bin" / "beat").read_text()
-            time.sleep(.5)
-            self.assertEqual((t / "bin" / "beat").read_text(), last, "the model is still running")
+            t = self.folder(t, body)
+            (t / "start.py").write_text(start)
+            try:
+                yield t
+            finally:
+                (t / "bin" / "stop").touch()
+                time.sleep(.5)
+
+    def still(self, t):
+        """Has the writing ended?"""
+        time.sleep(.5)
+        last = (t / "bin" / "beat").read_text()
+        time.sleep(.5)
+        return (t / "bin" / "beat").read_text() == last
+
+    def test_endless_model_is_stopped_with_its_children(self):
+        """Also when what started it has ended: then nothing leads from the one to the other any more."""
+        for run in ("bin/model {seed}", "python start.py {seed}"):
+            with self.subTest(run), self.beating(start="import subprocess, sys\nsubprocess.Popen([sys.executable, 'bin/m.py'])") as t:
+                code, out, took = self.check(t, run, timeout=2)
+                self.assertEqual(code, 2, out)
+                self.assertIn("ran past 2 s", out)
+                self.assertLess(took, 20)
+                self.assertTrue(self.still(t), "the model is still running")
+
+    def test_models_end_with_the_script(self):
+        """However it ends: by the key that stops a program, a polite request, or no warning at all."""
+        for end in ("SIGINT", "SIGTERM", "SIGKILL") if os.name != "nt" else ("SIGTERM",):  # on Windows this is the end at once
+            with self.subTest(end), self.beating() as t:
+                (t / "trust.json").write_text(json.dumps({"question": "q", "run": "bin/model {seed}", "metric": "x"}))
+                p = subprocess.Popen([sys.executable, str(SCRIPTS / "sw.py"), "check", str(t / "trust.json")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                while not (t / "bin" / "beat").exists() and p.poll() is None:
+                    time.sleep(.05)
+                p.send_signal(getattr(signal, end))
+                p.wait(20)
+                self.assertTrue(self.still(t), "the model is still running")
+
+    def test_what_a_run_leaves_for_the_next_one_lives_on(self):
+        """A build server, say: it does not hold the output of the run that started it."""
+        start = """import pathlib, subprocess, sys
+if not pathlib.Path('bin/beat').exists():
+    subprocess.Popen([sys.executable, 'bin/m.py'], stdin=-3, stdout=-3, stderr=-3)
+    while not pathlib.Path('bin/beat').exists():
+        pass
+print('{"x": %s}' % sys.argv[1])"""
+        with self.beating(start=start) as t:
+            (t / "trust.json").write_text(json.dumps({"question": "q", "run": "python start.py {seed}", "metric": "x", "seeds": 3, "workers": 1}))
+            code, out, err = program("check", t / "trust.json")
+            self.assertNotEqual(code, 2, out + err)
+            self.assertFalse(self.still(t), "the server was stopped")
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node")
@@ -873,7 +924,7 @@ class Units(unittest.TestCase):
 
     def test_a_ledger_in_any_unit_and_format(self):
         def single(x):
-            return ctypes.c_float(x).value
+            return struct.unpack("f", struct.pack("f", x))[0]
 
         def digits(n):
             return lambda x: f"{x:.{n}g}"

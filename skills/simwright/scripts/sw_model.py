@@ -1,5 +1,7 @@
 """The model that sw.py checks: how it is started, what it prints, and the rules over its numbers. Nothing to run here."""
 import ast
+import atexit
+import contextlib
 import functools
 import json
 import math
@@ -131,41 +133,68 @@ def program(name, folder):
     raise Bad(f"cannot start {name}: " + ("it is not a program; put its interpreter first, as in \"node model.mjs\"" if here.is_file() else f"it is not in {folder} and not on the PATH"))
 
 
-def stop(pid):
-    """Stop a model and everything it started: a child left alive would hold the pipe open, and sw.py with it."""
+if os.name == "nt":
+    import ctypes
+    KERNEL, NT = ctypes.WinDLL("kernel32"), ctypes.WinDLL("ntdll")
+    KERNEL.CreateJobObjectW.restype = ctypes.c_void_p
+
+
+def tie(job, *limits):
+    """What Windows does with a job, a run and all that it starts, when sw.py is gone."""
+    KERNEL.SetInformationJobObject(job, 9, (ctypes.c_uint32 * 36)(*limits), 144 if sys.maxsize > 2 ** 32 else 112)
+
+
+@functools.lru_cache(maxsize=None)
+def guard():
+    """Elsewhere: a process that hears of each run at its start and again at its end, and stops what is left when sw.py is gone."""
+    p = subprocess.Popen([sys.executable, "-IS", "-c", "import os, sys\nlive = set()\nfor n in sys.stdin: live ^= {n.strip()}\nfor n in live: os.system('kill -9 -' + n)"],
+                         bufsize=0, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    atexit.register(p.communicate)
+    return p.stdin
+
+
+def stop(pid, job):
+    """Stop a run and everything it started: a child left alive would hold the pipe open, and sw.py with it."""
     if os.name == "nt":
-        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+        if not KERNEL.TerminateJobObject(job, 1):
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
         return
-    children = {}
-    try:
-        for line in subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout.splitlines():
-            child, parent = map(int, line.split())
-            children.setdefault(parent, []).append(child)
-    except (OSError, ValueError):
-        pass
-    todo = [pid]
-    while todo:
-        one = todo.pop()
-        todo += children.get(one, [])
-        try:
+    family, rows = {pid}, []  # its group, which a child stays in when its parent ends, and what went to another group, as `timeout` does
+    with contextlib.suppress(OSError, ValueError):  # a small container has no ps
+        rows = [[*map(int, r.split())] for r in subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid="], capture_output=True, text=True).stdout.splitlines()]
+    for _ in range(20):  # generations
+        family |= {one for one, *links in rows if family & {*links}}
+    for one in (-pid, *family):
+        with contextlib.suppress(OSError):
             os.kill(one, signal.SIGKILL)
-        except OSError:
-            pass
 
 
 def start(parts, folder, limit):
-    """Run a command to its end, or stop all of it at the limit."""
-    p = subprocess.Popen(parts, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                         text=True, encoding="utf-8", errors="replace")
+    """Run a command to its end, or stop all of it at the limit. What outlives a run that ends by itself may serve others, as a build
+    server does, so it lives on."""
+    nt, job = os.name == "nt", None
+    p = subprocess.Popen(parts, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
+                         errors="replace", start_new_session=True, creationflags=4 * nt)  # 4: asleep until it is in its job, or a child could be born outside
     try:
+        if nt:
+            job = ctypes.c_void_p(KERNEL.CreateJobObjectW(None, None))
+            tie(job, 0, 0, 0, 0, 0x2000)  # stop what is in it
+            job = job if KERNEL.AssignProcessToJobObject(job, ctypes.c_void_p(p._handle)) else None
+            NT.NtResumeProcess(ctypes.c_void_p(p._handle))
+        else:
+            guard().write(b"%d\n" % p.pid)
         out, err = p.communicate(timeout=limit)
     except BaseException:
-        stop(p.pid)
-        try:
+        stop(p.pid, job)
+        with contextlib.suppress(subprocess.TimeoutExpired, OSError, ValueError):
             p.communicate(timeout=5)
-        except (subprocess.TimeoutExpired, OSError, ValueError):
-            pass
         raise
+    finally:
+        if nt:
+            tie(job)  # let it be
+            KERNEL.CloseHandle(job)
+        else:
+            guard().write(b"%d\n" % p.pid)
     return p.returncode, out, err
 
 
