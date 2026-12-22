@@ -3,7 +3,7 @@ name: simwright
 description: "Load before running, trusting or writing a simulation of something that changes over time: a settlement, bakery, ecosystem, epidemic, queue, factory or economy model. Its sw.py checks whether the answer holds (smaller time step, food or money balance, many seeds, extremes, known answers) and starts new models with those checks. Use on 'which plan does my model favour', 'why do my settlers die, is that real or is the simulation off', 'simulate X over a year', 'write an agent-based model', 'largest sustainable quota', 'refresh simwright'. Not for game balance or fun (ludowright), maps (procwright), one-shot ranges or data fitting (datawright), or ML experiments (mlwright)."
 license: MIT
 metadata:
-  version: "0.1.2"
+  version: "0.1.1"
 ---
 
 # simwright
@@ -31,7 +31,7 @@ Read [evergreen.json](evergreen.json). If `contradiction` is set or today is on 
 
 1. **Halve every interval before you accept a result, and before you reject one.** A herd that dies with nobody hunting it, a stock that hits zero in a few updates or a value that zigzags is a step fault until a smaller step shows the same. Never write "that part is unreliable, but the option loses anyway": fix the step and rank the options again.
 2. **Totals balance at every step, checked by the script.** Comparing only the start and the end misses leaks that cancel. A good explanation is not a balance.
-3. **The headline is the number that holds over seeds.** For "the largest quota" or "the best setting", `SW sweep trust.json --set quota=10,15,20 --largest quota` picks on some seeds and confirms on fresh ones. Do not lead with a run that has the randomness switched off.
+3. **The headline is the number that holds over seeds.** For "the largest quota" or "the best setting", `SW sweep trust.json --set quota=10,15,20 --largest quota` picks on some seeds and confirms on fresh ones (`--smallest` for the least that is enough, `--set arm=A,B` to compare the options). Do not lead with a run that has the randomness switched off.
 4. **Say what was not checked.** Quote the report's verdict, the checks not run and the assumptions that could change the answer. Never say "validated": it passed these checks for this question.
 
 ## The report

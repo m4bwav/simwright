@@ -40,7 +40,7 @@ python skills/simwright/scripts/sw.py check village/trust.json
 | `new DIR --kind agents\|flows\|events` | a one-file model whose step, seed and trace are settable, plus checks that pass |
 | `check trust.json` | same seed repeats, smaller steps, balance at every row, row rules, extreme inputs, acting order, known answers, spread over seeds |
 | `ledger trace.csv --stock food --in grown --out eaten` | the first row where a total stops balancing |
-| `sweep trust.json --set quota=10,20,30 --largest quota` | tries settings over many seeds, confirms the pick on fresh ones |
+| `sweep trust.json --set quota=10,20,30 --largest quota` | tries settings over many seeds, confirms the pick on fresh ones. `--smallest` looks for the least that is enough, `--set arm=A,B` compares the options |
 | `known` | the analytic answers a model can be tested against, such as queue waits and epidemic sizes |
 
 ## Evidence

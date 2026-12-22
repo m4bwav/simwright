@@ -4,7 +4,7 @@
   new DIR --kind agents|flows|events   one-file model plus a trust.json that passes
   check trust.json [--out DIR]         run every declared check, write report.json and report.md
   ledger TRACE.csv --stock S --in a,b --out c,d   first row where a total stops balancing
-  sweep trust.json --set k=1,2,3 [--set ...]      grid over seeds, winner confirmed on fresh seeds
+  sweep trust.json --set k=1,2,3 [--set ...] [--largest k | --smallest k]   grid over seeds, pick confirmed on fresh ones
   known [NAME k=v ...]                 analytic answers to test a model against
 
 The model is any command, in any language, that prints a JSON object of numbers on its last JSON line.
@@ -106,6 +106,10 @@ def is_rule(text):
         return any(isinstance(n, ast.Compare) and type(n.ops[0]) in OPS for n in ast.walk(ast.parse(text, mode="eval")))
     except (SyntaxError, ValueError):
         return False
+
+
+def names_in(rule):
+    return re.findall(r"[A-Za-z_]\w*", rule or "")
 
 
 # ---------- known answers ----------
@@ -229,17 +233,20 @@ class Model:
         spec = declared(spec)
         self.spec, self.folder = spec, folder
         self.base = dict(spec.get("params", {}))
-        rules = [spec.get("holds") or ""] + [e["expect"] for e in spec.get("extremes") or []]
-        self.wanted = {spec["metric"], *(k["metric"] for k in spec.get("known") or []), *re.findall(r"[A-Za-z_]\w*", " ".join(rules))}
+        self.wanted = {spec["metric"], *names_in(spec.get("holds"))}
         self.nulls, self.lock = Counter(), threading.Lock()
         for s in spec.get("steps") or []:
             if self.base.setdefault(s["param"], s["value"]) != s["value"]:
                 raise Bad(f"step '{s['param']}' is {s['value']} under \"steps\" but {self.base[s['param']]} under \"params\"; leave it out of params")
         self.runs = 0
 
-    def run(self, arm, seed, trace=None, **over):
+    def run(self, arm, seed, trace=None, over=None, needs=None):
+        over = over or {}
+        for name in ("seed", "trace"):
+            if name in over:
+                raise Bad(f"'{name}' is filled in for each run and cannot be varied; give the model's own setting another name in \"run\"")
         vals = {**self.base, **over, "seed": seed}
-        if arm is not None:
+        if arm is not None and "arm" not in over:
             vals["arm"] = arm
         cmd = self.spec["run"]
         parts = words(cmd) if isinstance(cmd, str) else list(cmd)
@@ -279,8 +286,9 @@ class Model:
                 if odd:
                     raise Bad(f"the model printed a value that is not a number for {odd}: {' '.join(parts)}")
                 nulls = [k for k, v in got.items() if v is None]
-                if self.wanted & set(nulls):
-                    raise Bad(f"the model printed null for {nulls}, which is how JavaScript and others write NaN or infinity: {' '.join(parts)}")
+                due = sorted(set(self.wanted if needs is None else needs) & set(nulls))
+                if due:  # any other null may mean "none"
+                    raise Bad(f"the model printed null for {due}, which is how JavaScript and others write NaN or infinity: {' '.join(parts)}")
                 with self.lock:
                     self.nulls.update(nulls)
                 for k, v in vals.items():  # inputs can be named in "holds" and "expect"
@@ -289,10 +297,11 @@ class Model:
                 return nums
         raise Bad(f"no JSON line from: {' '.join(parts)}\n{stderr[-600:]}")
 
-    def many(self, arms, seeds, **over):
+    def many(self, arms, seeds, over=None, needs=None):
+        """`needs`: the values that must be numbers in these runs, if not the metric and what "holds" names."""
         jobs = [(a, s) for a in arms for s in seeds]
         with ThreadPoolExecutor(WORKERS) as ex:
-            got = list(ex.map(lambda j: self.run(j[0], j[1], **over), jobs))
+            got = list(ex.map(lambda j: self.run(j[0], j[1], over=over, needs=needs), jobs))
         return {a: [g for (b, _), g in zip(jobs, got) if b == a] for a in arms}
 
 
@@ -430,7 +439,7 @@ def read_csv(path):
 def cells(row, rule, i):
     """The numbers in a trace row, and whether those the rule names are finite. NaN and infinity are read as each language writes them."""
     nums = {k: float(v) for k, v in row.items() if re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?|[-+]?(nan|inf|infinity)", v or "", re.I)}
-    named = [k for k in re.findall(r"[A-Za-z_]\w*", rule) if k in row]
+    named = [k for k in names_in(rule) if k in row]
     for k in named:
         if k not in nums:
             raise Bad(f"trace row {i + 1} has '{row[k]}' under '{k}', which is not a number")
@@ -500,7 +509,7 @@ def run_checks(spec, folder):
                 v = halve(s["value"], k, s.get("kind"))
                 if s.get("whole") and not isinstance(v, int):
                     break
-                levels.append((v, verdict(m.many(arms, seeds, **{s["param"]: v}), spec, base["judged_by"])))
+                levels.append((v, verdict(m.many(arms, seeds, {s["param"]: v}), spec, base["judged_by"])))
             if len(levels) < 2:
                 raise Bad(f"step '{s['param']}' = {s['value']} cannot be halved as a whole number")
             why = differs(base, levels[-1][1], spec)
@@ -548,7 +557,7 @@ def run_checks(spec, folder):
     if spec.get("extremes"):
         fails = []
         for e in spec["extremes"]:
-            for a, got_all in m.many(e.get("arms", arms), list(seeds)[:3], **e["set"]).items():
+            for a, got_all in m.many(e.get("arms", arms), list(seeds)[:3], e["set"], names_in(e["expect"])).items():
                 for got in got_all:
                     if not evaluate(e["expect"], got):
                         fails.append(f"{label(a)}{e['set']} should give {e['expect']}, got {got}")
@@ -559,7 +568,7 @@ def run_checks(spec, folder):
         o, why, note = spec["order"], [], []
         decided = bool(base["claim"]) or len(arms) > 1  # otherwise the mean itself is the answer
         for v in o["values"]:
-            other = verdict(m.many(arms, seeds, **{o["param"]: v}), spec, base["judged_by"])
+            other = verdict(m.many(arms, seeds, {o["param"]: v}), spec, base["judged_by"])
             hard = differs(base, other, spec, means=not decided)
             why += [f"{o['param']}={v}: {w}" for w in hard]
             note += [f"{o['param']}={v}: {w}" for w in differs(base, other, spec) if w not in hard]
@@ -570,7 +579,7 @@ def run_checks(spec, folder):
         fails, good = [], []
         for k in spec["known"]:
             want = known_value(k["answer"], k["args"]) if "answer" in k else k["value"]
-            v = values(m.many([k.get("arm", arms[0])], seeds, **k.get("set", {}))[k.get("arm", arms[0])], k["metric"])
+            v = values(m.many([k.get("arm", arms[0])], seeds, k.get("set"), [k["metric"]])[k.get("arm", arms[0])], k["metric"])
             se = st.stdev(v) / math.sqrt(len(v)) if len(v) > 1 else 0
             room = max(4 * se, k.get("tol", 0.01) * abs(want), k.get("tol_abs", 0))
             line = f"{k['metric']} {st.mean(v):.5g} against {want:.5g} ({k.get('answer', k.get('source', 'given'))}), allowed {room:.2g}"
@@ -698,25 +707,31 @@ def cmd_sweep(a):
         if not v:
             raise Bad(f"--set {s}: write name=1,2,3")
         grid[k] = [number(x) for x in v.split(",")]
+    edge, end = a.largest or a.smallest, "largest" if a.largest else "smallest"
+    if edge and (not spec.get("holds") or edge not in grid):
+        raise Bad(f"--{end} needs \"holds\" in the spec and the same name under --set")
+    text = [v for v in grid.get(edge, []) if isinstance(v, str)]
+    if text:
+        raise Bad(f"--{end} {edge} compares numbers, and '{text[0]}' is not one. Leave --{end} out to pick by {spec['metric']}")
     m = Model(spec, folder)
     arm = a.arm if a.arm is not None else (spec.get("arms") or [None])[0]
+    if arm is not None and "arm" not in grid:
+        print(f"option {arm} only; --arm picks another, --set arm=... compares them")
     n, first = a.seeds or spec.get("seeds", 30), spec.get("first_seed", 1)
     rows, sign = [], -1 if spec.get("better") == "lower" else 1
     for combo in itertools.product(*grid.values()):
         over = dict(zip(grid, combo))
-        rows.append((over, summary(m.many([arm], range(first, first + n), **over)[arm], spec)))
+        rows.append((over, summary(m.many([arm], range(first, first + n), over)[arm], spec)))
     need = spec.get("need", 0.95)
-    if a.largest and (not spec.get("holds") or a.largest not in grid):
-        raise Bad("--largest needs \"holds\" in the spec and the same name under --set")
-    if a.largest:
-        order = sorted((x for x in rows if x[1]["holds"] >= need), key=lambda x: x[0][a.largest], reverse=True)
+    if edge:
+        order = sorted((x for x in rows if x[1]["holds"] >= need), key=lambda x: x[0][edge], reverse=bool(a.largest))
     elif spec.get("holds"):
         order = sorted((x for x in rows if x[1]["holds"] >= need), key=lambda x: sign * x[1]["mean"], reverse=True)
     else:
         order = sorted(rows, key=lambda x: sign * x[1]["mean"], reverse=True)[:5]
     pick, tried = None, []
     for over, s in order:
-        fresh = summary(m.many([arm], range(first + 100000, first + 100000 + 2 * n), **over)[arm], spec)
+        fresh = summary(m.many([arm], range(first + 100000, first + 100000 + 2 * n), over)[arm], spec)
         tried.append({"set": over, "first": s, "fresh": fresh})
         if spec.get("holds") and fresh["holds"] >= need:
             pick = tried[-1]
@@ -724,7 +739,7 @@ def cmd_sweep(a):
     if tried and not spec.get("holds"):  # the winner is the best on fresh seeds, not the luckiest on the first ones
         pick = max(tried, key=lambda x: sign * x["fresh"]["mean"])
     out = {"question": spec["question"], "grid": [{"set": o, **{k: s[k] for k in ("mean", "sd", "p10", "min", "holds") if k in s}} for o, s in rows],
-           "pick": pick, "tried_on_fresh_seeds": len(tried), "need": need if spec.get("holds") else None, "runs": m.runs}
+           "pick": pick, "tried_on_fresh_seeds": len(tried), "need": need if spec.get("holds") else None, "arm": None if "arm" in grid else arm, "runs": m.runs}
     if a.json:
         pathlib.Path(a.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     for o, s in rows:
@@ -779,7 +794,8 @@ def main(argv=None):
     c.add_argument("--in", dest="inp", default=""); c.add_argument("--out", default=""); c.add_argument("--start", type=float)
     c.add_argument("--tol", type=float, default=1e-6); c.set_defaults(f=cmd_ledger)
     c = sub.add_parser("sweep"); c.add_argument("spec"); c.add_argument("--set", action="append", required=True); c.add_argument("--arm")
-    c.add_argument("--seeds", type=int); c.add_argument("--largest", metavar="PARAM", help="largest value of PARAM that still holds"); c.add_argument("--json"); c.set_defaults(f=cmd_sweep)
+    c.add_argument("--seeds", type=int); c.add_argument("--json")
+    e = c.add_mutually_exclusive_group(); e.add_argument("--largest", metavar="PARAM", help="largest value of PARAM that still holds"); e.add_argument("--smallest", metavar="PARAM", help="smallest value of PARAM that still holds"); c.set_defaults(f=cmd_sweep)
     c = sub.add_parser("known"); c.add_argument("name", nargs="?"); c.add_argument("args", nargs="*"); c.set_defaults(f=cmd_known)
     a = p.parse_args(argv)
     try:

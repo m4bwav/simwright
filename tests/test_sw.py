@@ -415,6 +415,92 @@ class Sweep(unittest.TestCase):
             self.assertIn("pick {'q': 80}", out)
             self.assertEqual(cli("sweep", pathlib.Path(t) / "trust.json", "--set", "q=100,110", "--largest", "q")[0], 1)
 
+    def feed(self, t, **spec):
+        """A herd that lives on what is in store: `arm` or `store` units, `seeds` animals."""
+        (pathlib.Path(t) / "m.py").write_text(
+            "import sys,random,json\nstore,herd,s=float(sys.argv[1]),int(sys.argv[2]),sys.argv[3]\n"
+            "days=store/herd+random.Random(s).gauss(0,.2)\n"
+            "print(json.dumps({'days':days,'died_on':None if days>=14 else days}))")
+        full = dict(question="q", run="python m.py {store} {seeds} {seed}", metric="days", holds="days >= 14", params={"store": 200, "seeds": 10}, **spec)
+        (pathlib.Path(t) / "trust.json").write_text(json.dumps(full))
+        return pathlib.Path(t) / "trust.json"
+
+    def test_smallest_that_holds_on_fresh_seeds(self):
+        with tempfile.TemporaryDirectory() as t:
+            spec = self.feed(t)
+            code, out, err = cli("sweep", spec, "--set", "store=100,130,150,200", "--smallest", "store")
+            self.assertEqual(code, 0, err)
+            self.assertIn("pick {'store': 150}", out)
+            self.assertEqual(cli("sweep", spec, "--set", "store=100,130", "--smallest", "store")[0], 1)
+            code, _, err = cli("sweep", spec, "--set", "store=100,130", "--smallest", "seeds")
+            self.assertEqual(code, 2)
+            self.assertIn("--smallest needs", err)
+
+    def test_the_options_themselves_can_be_swept(self):
+        with tempfile.TemporaryDirectory() as t:
+            spec = self.feed(t)
+            full = json.loads(spec.read_text())
+            full.update(run="python m.py {arm} {seeds} {seed}", arms=["150", "200"], params={"seeds": 10})
+            spec.write_text(json.dumps(full))
+            code, out, err = cli("sweep", spec, "--set", "arm=100,150,200", "--smallest", "arm")
+            self.assertEqual(code, 0, err)
+            self.assertIn("pick {'arm': 150}", out)
+
+    def test_a_setting_may_share_a_name_with_the_tool(self):
+        with tempfile.TemporaryDirectory() as t:
+            code, out, err = cli("check", self.feed(t, extremes=[{"set": {"seeds": 100}, "expect": "days < 3"}], steps="no step", ledgers="no store kept"))
+            self.assertEqual(code, 0, out + err)
+            code, out, err = cli("sweep", self.feed(t), "--set", "seeds=10,20,40", "--largest", "seeds")
+            self.assertEqual(code, 0, err)
+            self.assertIn("pick {'seeds': 10}", out)
+            code, _, err = cli("sweep", self.feed(t), "--set", "seed=1,2")
+            self.assertEqual(code, 2)
+            self.assertIn("filled in for each run", err)
+            self.assertNotIn("Traceback", err)
+
+    def test_null_may_mean_none_except_where_a_number_is_due(self):
+        known = [{"metric": "died_on", "value": 5, "tol": 0.05, "set": {"store": 50}}]
+        with tempfile.TemporaryDirectory() as t:
+            code, out, err = cli("check", self.feed(t, known=known, steps="no step", ledgers="no store kept"))
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("Printed as null", out)
+            known[0]["set"] = {"store": 200}
+            code, out, err = cli("check", self.feed(t, known=known, steps="no step", ledgers="no store kept"))
+            self.assertEqual(code, 2)
+            self.assertIn("printed null for ['died_on']", err)
+            for store, want in ((50, 0), (5000, 2)):  # an extreme case needs its number in its own runs only
+                extremes = [{"set": {"store": store}, "expect": "died_on < 14"}]
+                code, out, err = cli("check", self.feed(t, extremes=extremes, steps="no step", ledgers="no store kept"))
+                self.assertEqual(code, want, out + err)
+            self.assertIn("m.py 5000", err)
+            spec = self.feed(t, extremes=[{"set": {"store": 5000}, "expect": "days > 400"}], steps="no step", ledgers="no store kept")
+            full = json.loads(spec.read_text())
+            full.update(metric="died_on", params={"store": 50, "seeds": 10}, known=[{"metric": "days", "value": 500, "tol": 0.05, "set": {"store": 5000}}])
+            del full["holds"]
+            spec.write_text(json.dumps(full))
+            code, out, err = cli("check", spec)  # nobody dies in the rich cases, and neither asks for the day of a death
+            self.assertEqual(code, 0, out + err)
+
+    def options(self, t):
+        """Two options that always meet the claim."""
+        (pathlib.Path(t) / "m.py").write_text("print('{\"x\": 1}')")
+        full = dict(question="q", run="python m.py {arm} {q} {seed}", metric="x", holds="x == 1", arms=["large", "small"], params={"q": 1})
+        (pathlib.Path(t) / "trust.json").write_text(json.dumps(full))
+        return pathlib.Path(t) / "trust.json"
+
+    def test_the_largest_of_two_words_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            for edge in ("--largest", "--smallest"):
+                code, out, err = cli("sweep", self.options(t), "--set", "arm=large,small", edge, "arm")
+                self.assertEqual(code, 2, out)
+                self.assertIn("'large' is not", err)
+
+    def test_sweep_says_which_option_it_ran(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertIn("option large only", cli("sweep", self.options(t), "--set", "q=1,2")[1])
+            self.assertIn("option small only", cli("sweep", self.options(t), "--set", "q=1,2", "--arm", "small")[1])
+            self.assertNotIn("only", cli("sweep", self.options(t), "--set", "arm=large,small")[1])
+
 
 if __name__ == "__main__":
     unittest.main()

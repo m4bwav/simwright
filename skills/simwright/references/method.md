@@ -38,12 +38,14 @@ A smaller step should settle: the report shows three sizes. If the smallest stil
 | `seeds`, `tol`, `tol_abs` | 30 runs per arm; how far a mean may move between steps: 5%, or an absolute amount for a metric near zero |
 | `assumptions`, `files` | printed in the report; hashed |
 
+`SW sweep` varies any name in `run` except `seed` and `trace`, which the tool fills in. `--set quota=10,20 --set boats=1,2` tries every pair, and `--set arm=A,B` tries the options; otherwise it runs the first option only, or the one named with `--arm`. `--largest` and `--smallest` need a `holds` rule and number values.
+
 ## Another language
 
 `run` starts in the folder of `trust.json`, and its program is looked for there before the PATH: `node model.mjs --seed {seed}`, `bin/model.exe --seed {seed}`, `dotnet run model.cs -- --seed {seed}`. A script needs its interpreter in front. Tested with JavaScript, C# and PowerShell.
 
 - Build a compiled model first and name the built file: 159 runs took 14 s through `dotnet run` and 3 s with the built file.
-- JSON has no NaN, so JavaScript prints `null`. The check stops when the metric is null and the report lists other nulls.
+- JSON has no NaN, so JavaScript prints `null`. The check stops when a number it needs is null: the metric and the names in `holds`, or in the runs of an `extremes` or `known` case only what that case tests. Any other null may mean "none", such as the day of the first death when nobody died, and the report counts it.
 - Trace numbers need a decimal point. In C# format them with `CultureInfo.InvariantCulture`.
 - `Math.random()` takes no seed. Put a seeded generator in the copy.
 - A run that passes `timeout` (120 s) is stopped together with everything it started.
