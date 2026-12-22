@@ -34,11 +34,11 @@ A smaller step should settle: the report shows three sizes. If the smallest stil
 | `better`, `holds`, `need` | `higher` or `lower`; an expression that must be true at the end of a run; the share of runs that must meet it (0.95). The metric ranks the options that meet it; when none does, how often it holds. A rule names at least one printed number and may name `params` |
 | `arms` | the options compared, passed as `{arm}`; seeds are matched between them |
 | `steps` | `[{"param": "dt", "value": 1.0}]`, halved twice (whole numbers go to divisors: 14, 7, 2); leave the setting out of `params` |
-| `trace_args`, `ledgers` | `["--trace", "{trace}"]`; each ledger has `stock`, `in`, `out`, `start` (the value before the first row; without it row 1 is not checked), optional `tol` (relative, 1e-6) and `tol_abs`. If options start with different stocks, leave `start` out and write the starting state as the first row. Every seed is traced. Write the trace in full precision, since rounded columns look like a leak, and the stock in every row |
+| `trace_args`, `ledgers` | `["--trace", "{trace}"]`; each ledger has `stock`, `in`, `out`, `start` (the value before the first row; without it row 1 is not checked), optional `tol` (a share of the numbers, 1e-6) and `tol_abs`. If options start with different stocks, leave `start` out and write the starting state as the first row. Write the stock in every row, and every digit: 17, or 9 for 32-bit numbers. What rounding explains is noted, or the check cannot tell |
 | `always`, `extremes`, `order`, `known` | row rules such as `food <= capacity`, over the trace's columns and `params` (rounding dust, 1e-12, breaks none); `{"set": {...}, "expect": "..."}`; `{"param": "order", "values": [...]}`; `{"metric", "answer", "args", "set"}` or a `value` with its `source`, tested on every option unless `"arm"` names one |
 | `same_ok` | in a step, an extreme or the order: why it may change nothing |
 | `seeds`, `tol`, `tol_abs` | 30 runs per arm, or in words why the model has no randomness (two runs must then agree); how far a mean, a lead or a worst case may move between steps: 0.05 is 5%, or an absolute amount for a metric near zero |
-| `workers` | how many runs go at the same time. A model that writes a file in its own folder gets 1 by itself, or its runs would read each other's numbers. Set 1 when they share a file elsewhere, or a port |
+| `workers` | how many runs go at the same time; 1 by itself when the model writes a file in its own folder. Set 1 when runs share a file elsewhere, or a port |
 | `assumptions`, `files` | printed in the report; hashed |
 
 A setting that changes no output may not be wired into the model. The step and the seed then fail, because the numbers in the report rest on them. An extreme, another order or a set of options that changes nothing is listed as not run, like a total that never moves, and the verdict is CHECKS INCOMPLETE. A number that only repeats a setting, such as `"seed": 5` or the step in minutes, is no output.
@@ -57,13 +57,13 @@ Runs are compared seed by seed: means, leads, claims and the spread. A change co
 
 - Build a compiled model first and name the built file: 159 runs took 3 s, not 14 s.
 - JSON has no NaN, so JavaScript prints `null`. The check stops when a number it needs is null: the metric and the names in `holds`, or in the runs of an `extremes` or `known` case only what that case tests. Any other null may mean "none", such as the day of the first death when nobody died, and the report counts it.
-- Trace numbers need a decimal point. In C# format them with `CultureInfo.InvariantCulture`.
+- Trace numbers need a decimal point and every digit. For a `float` that is `x.ToString("G9", CultureInfo.InvariantCulture)` in C#, `setprecision(9)` in C++.
 - `Math.random()` takes no seed. Put a seeded generator in the copy.
-- A run that passes `timeout` (120 s) is stopped together with everything it started.
+- A run that passes `timeout` (120 s) is stopped with everything it started.
 
 ## Randomness
 
-One generator per purpose. In agent models draw by key (`seed | agent | step | decision`), as the agents template does, so that changing one rule does not reshuffle everyone's luck; in a test this cut the noise in a comparison from 6.0 to 3.6 but ran 7 times slower. Intervals come from separate runs, never from the steps of one run.
+One generator per purpose. In agent models draw by key (`seed | agent | step | decision`), as the agents template does, so that changing one rule does not reshuffle everyone's luck; in a test this cut the noise of a comparison by 40% but ran 7 times slower. Intervals come from separate runs, never from the steps of one run.
 
 ## Assumptions to write down
 

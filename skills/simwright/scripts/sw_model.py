@@ -1,6 +1,5 @@
 """The model that sw.py checks: how it is started, what it prints, and the rules over its numbers. Nothing to run here."""
 import ast
-import atexit
 import contextlib
 import functools
 import json
@@ -47,7 +46,7 @@ def evaluate(text, names, size=0.0, rest=1.0):
     were more than dust of the others (`rest`) are dust too: unmet >= 0, where unmet = need - eaten."""
     def go(n):
         if isinstance(n, ast.Constant) and isinstance(n.value, (int, float, bool)):
-            return n.value
+            return float(n.value)  # as a whole number of any length, 9 ** 9 ** 9 would never be done
         if isinstance(n, ast.Name):
             return names[n.id]
         if isinstance(n, ast.BinOp) and type(n.op) in OPS:
@@ -108,9 +107,7 @@ def alike(x, y, changed, spec, rule="", but=(), step=False):
 def words(command):
     """A command line as its words. On Windows a backslash separates folders, so it stays."""
     lex = shlex.shlex(command, posix=True)
-    lex.whitespace_split, lex.commenters = True, ""
-    if os.name == "nt":
-        lex.escape = ""
+    lex.whitespace_split, lex.commenters, lex.escape = True, "", "" if os.name == "nt" else "\\"
     try:
         return list(lex)
     except ValueError as e:
@@ -144,21 +141,10 @@ def tie(job, *limits):
     KERNEL.SetInformationJobObject(job, 9, (ctypes.c_uint32 * 36)(*limits), 144 if sys.maxsize > 2 ** 32 else 112)
 
 
-@functools.lru_cache(maxsize=None)
-def guard():
-    """Elsewhere: a process that hears of each run at its start and again at its end, and stops what is left when sw.py is gone."""
-    p = subprocess.Popen([sys.executable, "-IS", "-c", "import os, sys\nlive = set()\nfor n in sys.stdin: live ^= {n.strip()}\nfor n in live: os.system('kill -9 -' + n)"],
-                         bufsize=0, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-    atexit.register(p.communicate)
-    return p.stdin
-
-
 def stop(pid, job):
     """Stop a run and everything it started: a child left alive would hold the pipe open, and sw.py with it."""
     if os.name == "nt":
-        if not KERNEL.TerminateJobObject(job, 1):
-            subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
-        return
+        return KERNEL.TerminateJobObject(job, 1) or subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
     family, rows = {pid}, []  # its group, which a child stays in when its parent ends, and what went to another group, as `timeout` does
     with contextlib.suppress(OSError, ValueError):  # a small container has no ps
         rows = [[*map(int, r.split())] for r in subprocess.run(["ps", "-A", "-o", "pid=,ppid=,pgid="], capture_output=True, text=True).stdout.splitlines()]
@@ -172,7 +158,7 @@ def stop(pid, job):
 def start(parts, folder, limit):
     """Run a command to its end, or stop all of it at the limit. What outlives a run that ends by itself may serve others, as a build
     server does, so it lives on."""
-    nt, job = os.name == "nt", None
+    nt, job, guard = os.name == "nt", None, None
     p = subprocess.Popen(parts, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
                          errors="replace", start_new_session=True, creationflags=4 * nt)  # 4: asleep until it is in its job, or a child could be born outside
     try:
@@ -181,8 +167,8 @@ def start(parts, folder, limit):
             tie(job, 0, 0, 0, 0, 0x2000)  # stop what is in it
             job = job if KERNEL.AssignProcessToJobObject(job, ctypes.c_void_p(p._handle)) else None
             NT.NtResumeProcess(ctypes.c_void_p(p._handle))
-        else:
-            guard().write(b"%d\n" % p.pid)
+        else:  # the same without jobs: a shell that waits for a word from us, and hears it when we are gone
+            guard = subprocess.Popen(["sh", "-c", f"read x || kill -9 -{p.pid}"], stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         out, err = p.communicate(timeout=limit)
     except BaseException:
         stop(p.pid, job)
@@ -193,8 +179,8 @@ def start(parts, folder, limit):
         if nt:
             tie(job)  # let it be
             KERNEL.CloseHandle(job)
-        else:
-            guard().write(b"%d\n" % p.pid)
+        elif guard:
+            guard.communicate(b"\n")
     return p.returncode, out, err
 
 
@@ -202,10 +188,8 @@ def stamps(folder):
     """When the files near the trust file last changed, and the folders they are in."""
     out = {}
     for f in [folder, *folder.glob("*"), *folder.glob("*/*")]:
-        try:
+        with contextlib.suppress(OSError):
             out[f] = f.stat().st_mtime_ns, f.stat().st_size
-        except OSError:
-            pass
     return out
 
 
@@ -230,12 +214,9 @@ class Model:
     def run(self, arm, seed, trace=None, over=None, asks=None):
         """`asks`: the metrics and the rules these runs are for, if not the metric and "holds"."""
         over, (metrics, rules) = over or {}, asks or self.asks
-        for name in ("seed", "trace"):
-            if name in over:
-                raise Bad(f"'{name}' is filled in for each run and cannot be varied; give the model's own setting another name in \"run\"")
-        vals = {**self.base, **over, "seed": seed}
-        if arm is not None and "arm" not in over:
-            vals["arm"] = arm
+        for name in {"seed", "trace"} & {*over}:
+            raise Bad(f"'{name}' is filled in for each run and cannot be varied; give the model's own setting another name in \"run\"")
+        vals = {**self.base, **({} if arm is None else {"arm": arm}), **over, "seed": seed}
         cmd = self.spec["run"]
         parts = words(cmd) if isinstance(cmd, str) else list(cmd)
         if trace:

@@ -14,6 +14,7 @@ Exit codes: 0 no check failed (the report may still say CHECKS INCOMPLETE), 1 a 
 """
 import argparse
 import array
+import contextlib
 import csv
 import decimal
 import functools
@@ -29,7 +30,6 @@ import statistics as st
 import sys
 import tempfile
 import traceback
-from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # some set-ups keep Python from looking beside the script
@@ -61,13 +61,14 @@ IDLE = "every run gives exactly the same output, so the setting may not be wired
 # ---------- known answers ----------
 
 def erlang_c(lam, mu, c):
-    if lam < 0 or mu <= 0 or c < 1:
-        raise Bad("a queue needs lam >= 0, mu > 0 and c >= 1")
-    a, c = lam / mu, int(c)
+    if lam < 0 or mu <= 0 or not 1 <= c <= 10 ** 6 or c % 1:
+        raise Bad("a queue needs lam >= 0, mu > 0 and a whole number c from 1 to a million")
+    a, lost = lam / mu, 1.0
     if a >= c:
         raise Bad("the queue is not stable: arrivals reach or exceed capacity")
-    top = a ** c / (math.factorial(c) * (1 - a / c))
-    return top / (sum(a ** k / math.factorial(k) for k in range(c)) + top)
+    for k in range(1, int(c) + 1):  # Erlang's B, one server more each time; powers and factorials get too big
+        lost = a * lost / (k + a * lost)
+    return lost / (1 - a / c * (1 - lost))
 
 
 def sir_final(r0, s0=1.0):
@@ -197,9 +198,8 @@ def balance(rows, led, hazy=None):
     names = [led["stock"]] + led.get("in", []) + led.get("out", [])
     if len(rows) <= ("start" not in led):
         raise Bad(f"nothing to compare for {led['stock']}: the trace has {len(rows)} row(s)" + ("" if "start" in led else ", and \"start\" does not say what came before"))
-    for n in names:
-        if n not in rows[0]:
-            raise Bad(f"trace has no column '{n}'; it has {list(rows[0])}")
+    for n in [n for n in names if n not in rows[0]]:
+        raise Bad(f"trace has no column '{n}'; it has {list(rows[0])}")
     first_col, tol, least = list(rows[0])[0], max(led.get("tol", 1e-6), DUST), led.get("tol_abs", 0)
     seen, end, prev, total, big, often = [], [], led.get("start"), 0.0, 0.0, []
 
@@ -226,14 +226,13 @@ def balance(rows, led, hazy=None):
             size = max(abs(prev), *(abs(v) for v in x.values()))
             total, big = total + gap, max(big, size)
             seen.append((i, gap, size, big, total))
-            if any(x[n] for n in names[1:]):
-                often.append(abs(gap) > DUST * big)
+            often += [abs(gap) > DUST * big] * any(x[n] for n in names[1:])
         prev = x[led["stock"]]
-    exact = [0.0] * len(rows)
-    bad = off(exact, exact)
-    if bad and sum(often) >= 0.05 * len(often):  # few digits and 32 bits leave an error in many rows; one that comes once is a leak
-        bad = off(*precision(rows, led))
-        if bad and not off(*precision(rows, led, doubt=True)):
+    bad = off([0.0] * len(rows), [0.0] * len(rows))
+    if bad:
+        many = sum(often) >= 0.05 * len(often)  # 32 bits lose something in many rows; what goes missing once is a leak
+        bad = off(*precision(rows, led, many))
+        if bad and not off(*precision(rows, led, many, doubt=True)):
             bad[0]["why"] = "; ".join(filter(None, [bad[0].get("why"), f"few digits or 32-bit numbers could explain it: {CURE}"]))
         elif not bad and hazy is not None:
             most = max(abs(x) for s in seen for x in (s[1], s[4]))
@@ -241,14 +240,14 @@ def balance(rows, led, hazy=None):
     return bad + end
 
 
-def precision(rows, led, doubt=False):
+def precision(rows, led, bits32, doubt=False):
     """What the writing of its numbers explains in a trace: how far off each row can be, and the running total at each row, because of few
-    digits; and the share of a stock in 32 bits that a row can lose, by adding small amounts to it. Flows with fewer digits than the rest,
-    such as 0.25 beside 50.1234, count as exact, and 32 bits have to show; with `doubt` it is the other way round."""
+    digits; and, if it can be in `bits32`, the share of a stock that a row loses by adding small amounts to it. Flows with fewer digits
+    than the rest, 0.25 beside 50.1234, count as exact, and 32 bits have to show; with `doubt` it is the other way round."""
     stock, blur, creep, told = led["stock"], [0.0] * len(rows), [0.0] * len(rows), {}
     cells = {n: [decimal.Decimal(r[n] or 0) for r in rows] for n in [*led.get("in", []), *led.get("out", []), stock]}
     if all(d == d.to_integral_value() for x in cells.values() for d in x) and not any("e" in (r[n] or "").lower() for r in rows for n in cells):
-        return blur, creep  # whole numbers are exact
+        return blur, creep, 0.0  # whole numbers are exact
     ends = {n: [d.as_tuple().exponent for d in x] for n, x in cells.items()}  # the place of the last digit
     digits = {n: max(len(d.as_tuple().digits) for d in x) for n, x in cells.items()}
     most_digits, finest = max(digits.values()), min(map(min, ends.values()))
@@ -263,9 +262,11 @@ def precision(rows, led, doubt=False):
                 blur[i] += now
                 creep[i] += most * min(i + 1, 3 * math.sqrt((i + 1) * repeats))  # a random walk, but an amount that comes back is wrong by as much each time
         # how many of its numbers have digits enough to show 32 bits, or -1 when one does not fit in 32
-        told[n] = sum(v * 2 ** -24 > 0.5 * 10.0 ** d.normalize().as_tuple().exponent for v, d in zip(size, x)) if all(
+        told[n] = sum(2.0 ** (math.frexp(v)[1] - 25) > 0.5 * 10.0 ** d.normalize().as_tuple().exponent for v, d in zip(size, x)) if all(
             abs(short - v) <= 0.5001 * 10.0 ** end for short, v, end in zip(array.array("f", size), size, ends[n])) else -1
-    return blur, creep, 2e-4 * (told[stock] >= 0 and (doubt or sum(max(0, k) for k in told.values()) > 9))
+    # seven digits show nothing, but where a large number and a small one both have seven, C# may have written them
+    seven = digits[stock] == 7 and len({d.as_tuple().exponent for x in cells.values() for d in x if len(d.as_tuple().digits) == 7}) > 1
+    return blur, creep, 2e-4 * (bits32 and told[stock] >= 0 and (doubt or seven or sum(max(0, k) for k in told.values()) > 9))
 
 
 def explained(hazy):
@@ -398,7 +399,7 @@ def sizes(step):
     what happens every 7 days is missed by steps of 3 days, whatever the model does."""
     v, tried = step["value"], [step["value"]]
     for k in (2, 4):
-        x = v * k if step.get("kind") == "per" else v / k if not step.get("whole") else next((d for d in range(int(tried[-1] // 2), 0, -1) if v % d == 0), 0)
+        x = v * k if step.get("kind") == "per" else v / k if not step.get("whole") else next((v // f for f in range(math.ceil(2 * v / tried[-1]), int(min(v, 10 ** 6)) + 1) if v % f == 0), 0)
         tried += [int(x) if float(x).is_integer() else x] * bool(x)
     return tried
 
@@ -450,7 +451,7 @@ def run_checks(spec, folder):
                 idle &= normal(levels[-1][1]["_rows"], {s["param"]: v}, step=True)
                 felt.update(changes(base_runs, levels[-1][1]["_rows"]))
             if len(levels) < 2:
-                raise Bad(f"step '{s['param']}' = {s['value']} has no smaller whole number that divides it")
+                raise Bad(f"step '{s['param']}' = {s['value']} cannot go to a smaller whole number: none from 2 to a million divides it")
             last = levels[-1][1]
             turned, moved, maybe, near, hidden = differs(base, last, spec, looks)
             why, still = turned + moved + maybe, any(differs(levels[-2][1], last, spec, looks)[:3])
@@ -476,7 +477,7 @@ def run_checks(spec, folder):
     if traced:
         if not spec.get("trace_args"):
             raise Bad("\"ledgers\" and \"always\" need \"trace_args\", for example [\"--trace\", \"{trace}\"]")
-        leaks, broken, lines, compared, moved, firsts, hazy = [], [], 0, Counter(), set(), {}, {}
+        leaks, broken, lines, compared, moved, firsts, hazy = [], [], 0, set(), set(), {}, {}
         with tempfile.TemporaryDirectory() as tmp:
             jobs = [(a, s, os.path.join(tmp, f"{i}.csv")) for i, (a, s) in enumerate((a, s) for a in arms for s in seeds[:each])]
             with ThreadPoolExecutor(m.workers) as ex:
@@ -493,7 +494,7 @@ def run_checks(spec, folder):
                 for led in spec.get("ledgers", []):
                     if len(rows) <= ("start" not in led):  # one run in which nothing happens is fine, all of them are not
                         continue
-                    compared[led["stock"]] += 1
+                    compared.add(led["stock"])
                     bad = balance(rows, led, hazy)
                     if bad or len({r[led["stock"]] for r in rows}) > 1 or any(float(r[c] or 0) for r in rows for c in led.get("in", []) + led.get("out", [])):
                         moved.add(led["stock"])
@@ -504,7 +505,7 @@ def run_checks(spec, folder):
                     hit = breaks(rows, rule, given)
                     if hit:
                         broken.append({"arm": a, "seed": s, "rule": rule, "row": hit[0] + 1, "values": hit[1]})
-        if not lines or any(not compared[x["stock"]] for x in spec.get("ledgers", [])):
+        if not lines or {x["stock"] for x in spec.get("ledgers", [])} - compared:
             raise Bad(f"the traces hold nothing to compare ({lines} rows in {len(jobs)} runs): write one row a step, and give each ledger its \"start\"")
         still = "; ".join(f"{x['stock']} never moves in any run, so its balance was not tested" for x in spec.get("ledgers", []) if x["stock"] not in moved)
         if spec.get("ledgers") and not moved:
@@ -587,14 +588,17 @@ def reason(x):
 
 
 RULES = [  # keys, what their value must be, and that in words
+    ("run", lambda v: isinstance(v, (str, list)) and v, "is a command, or a list of its words"),
+    ("better", lambda v: v in ("higher", "lower"), "is \"higher\" or \"lower\""),
     ("trace_args assumptions files", lambda v: isinstance(v, list), "is a list"),
     ("params", lambda v: isinstance(v, dict), "is an object of names and values"),
     ("metric holds", lambda v: isinstance(v, str), "is text"),
     ("tol", share, "is a share below 1: 5% is 0.05"),
-    ("tol_abs timeout", number, "is a number"),
+    ("tol_abs", number, "is a number"),
+    ("timeout", lambda v: number(v) and 0 < v <= 10 ** 6, "is a number of seconds above 0, a million at most"),
     ("first_seed", lambda v: type(v) is int, "is a whole number"),
-    ("workers", lambda v: type(v) is int and v >= 1, "is a whole number, 1 or more: how many runs go at the same time"),
-    ("seeds", lambda v: reason(v) or type(v) is int and v >= 1, "is a whole number, 1 or more, or the reason in words why the model has no randomness"),
+    ("workers", lambda v: type(v) is int and 1 <= v <= 256, "is a whole number from 1 to 256: how many runs go at the same time"),
+    ("seeds", lambda v: reason(v) or type(v) is int and 1 <= v <= 10 ** 5, "is a whole number, 1 or more and 100,000 at most, or the reason in words why the model has no randomness"),
     ("need", lambda v: number(v) and 0 < v <= 1, "is a number above 0 and at most 1: the share of the runs"),
     ("arms", lambda v: isinstance(v, list) and all(isinstance(x, str) or number(x) for x in v) and len(set(map(str, v))) == len(v), "is a list of names or numbers, each one different"),
     ("always", lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v), "is a list of rules such as \"store >= 0\""),
@@ -622,11 +626,7 @@ def load_spec(path, seeds=None):
     for need in ("question", "run", "metric"):
         if need not in spec:
             raise Bad(f"{p.name} needs \"{need}\"")
-    if not isinstance(spec["run"], (str, list)) or not spec["run"]:
-        raise Bad("\"run\" is a command, or a list of its words")
-    known = {"question", "run", "better", *" ".join(keys for keys, _, _ in RULES).split()}
-    if spec.get("better", "higher") not in ("higher", "lower"):
-        raise Bad("\"better\" is \"higher\" or \"lower\"")
+    known = {"question", *" ".join(keys for keys, _, _ in RULES).split()}
     odd = [k for k in spec if k not in known and not k.startswith("_")]
     if odd:
         raise Bad(f"{p.name} has unknown keys {odd}; known keys are {sorted(known)}")
@@ -635,8 +635,6 @@ def load_spec(path, seeds=None):
     for key in SKIPPABLE:
         if isinstance(spec.get(key), str) and not reason(spec[key]):
             raise Bad(f"\"{key}\" is {json.dumps(spec[key])}: say in words why the check does not apply, or leave it out")
-    if "{seed}" not in str(spec["run"]) and not isinstance(spec.get("seeds"), str):
-        raise Bad("\"run\" has no {seed}: make the seed settable first. If the model has no randomness, say so in words: \"seeds\": \"no randomness, because ...\"")
     for key, shape in SHAPES.items():
         v, (needs, may) = spec.get(key), map(str.split, shape)
         if not v or isinstance(v, str):
@@ -652,6 +650,8 @@ def load_spec(path, seeds=None):
             waived = key in SKIPPABLE and (not spec.get(key) or isinstance(spec[key], str))
             if key in spec and not waived and not ok(spec[key]):
                 raise Bad(f"\"{key}\" {rule}; it is {json.dumps(spec[key])[:120]}")
+    if "{seed}" not in str(spec["run"]) and not isinstance(spec.get("seeds"), str):
+        raise Bad("\"run\" has no {seed}: make the seed settable first. If the model has no randomness, say so in words: \"seeds\": \"no randomness, because ...\"")
     if isinstance(spec.get("always"), str) and is_rule(spec["always"]):
         raise Bad(f"\"always\" is a list of rules: [\"{spec['always']}\"]. A plain string means the check does not apply")
     return spec, p.resolve().parent
@@ -751,9 +751,7 @@ def cmd_check(a):
 
 
 def cmd_ledger(a):
-    led = {"stock": a.stock, "in": [x for x in a.inp.split(",") if x], "out": [x for x in a.out.split(",") if x], "tol": a.tol}
-    if a.start is not None:
-        led["start"] = a.start
+    led = {"stock": a.stock, "in": [x for x in a.inp.split(",") if x], "out": [x for x in a.out.split(",") if x], "tol": a.tol, **({} if a.start is None else {"start": a.start})}
     hazy = {}
     bad = balance(read_csv(a.trace), led, hazy)
     much, note = explained(hazy)
@@ -765,10 +763,8 @@ def cmd_ledger(a):
 
 def parsed(x):
     for kind in (int, float):
-        try:
+        with contextlib.suppress(ValueError):
             return kind(x)
-        except ValueError:
-            pass
     return x
 
 
@@ -792,6 +788,8 @@ def cmd_sweep(a):
         print(f"option {arm} only; --arm picks another, --set arm=... compares them")
     n, first = 2 if m.fixed else spec.get("seeds", 30), spec.get("first_seed", 1)
     rows, idle, sign = [], True, -1 if spec.get("better") == "lower" else 1
+    if math.prod(map(len, grid.values())) > 10 ** 5:
+        raise Bad(f"--set asks for {math.prod(map(len, grid.values())):,} settings; try 100,000 at most")
     combos = [dict(zip(grid, c)) for c in itertools.product(*grid.values())]
     m.alone(arm, first, combos[0])
     for over in combos:
@@ -858,16 +856,14 @@ def cmd_known(a):
 
 
 def cmd_new(a):
-    src = pathlib.Path(__file__).resolve().parent.parent / "templates" / a.kind
-    dst = pathlib.Path(a.dir)
-    clash = [f.name for f in src.iterdir() if (dst / f.name).exists()]
+    dst, files = pathlib.Path(a.dir), sorted(f for f in (pathlib.Path(__file__).resolve().parent.parent / "templates" / a.kind).iterdir() if f.is_file())
+    clash = [f.name for f in files if (dst / f.name).exists()]
     if clash:
         raise Bad(f"{dst} already has {clash}; nothing written")
     dst.mkdir(parents=True, exist_ok=True)
-    for f in src.iterdir():
-        if f.is_file():
-            (dst / f.name).write_bytes(f.read_bytes())
-    print(f"wrote {', '.join(sorted(f.name for f in src.iterdir() if f.is_file()))} in {dst}. Replace the rules in model.py, keep its trace columns true, then: sw.py check {dst / 'trust.json'}")
+    for f in files:
+        (dst / f.name).write_bytes(f.read_bytes())
+    print(f"wrote {', '.join(f.name for f in files)} in {dst}. Replace the rules in model.py, keep its trace columns true, then: sw.py check {dst / 'trust.json'}")
     return 0
 
 

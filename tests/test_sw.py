@@ -34,15 +34,29 @@ class Known(unittest.TestCase):
                                  ("lotka_v", dict(a=2 / 3, b=4 / 3, g=1, d=1, x=1, y=1), 2.333333), ("extinct", dict(b=1, d=.5, n0=3), .125)]:
             self.assertAlmostEqual(sw.known_value(name, args), want, places=4, msg=name)
 
-    def test_unstable_queue_refused(self):
-        with self.assertRaises(sw.Bad):
-            sw.known_value("queue_wait", dict(lam=2, mu=1))
+    def test_queue_with_many_servers(self):
+        """Beyond about 150 of them the powers and factorials of the usual formula no longer fit in a number."""
+        for lam, c in ((190, 200), (95, 100), (9900, 10000)):
+            terms = [k * math.log(lam) - math.lgamma(k + 1) for k in range(c)]
+            last, most = c * math.log(lam) - math.lgamma(c + 1) - math.log(1 - lam / c), max(terms)
+            waits = math.exp(last - most) / (sum(math.exp(x - most) for x in terms) + math.exp(last - most))
+            self.assertAlmostEqual(sw.known_value("queue_wait", dict(lam=lam, mu=1, c=c)) * (c - lam) / waits, 1, places=6, msg=c)
+
+    def test_queue_refused(self):
+        for bad in (dict(lam=2, mu=1), dict(lam=1, mu=1, c=2.5), dict(lam=2, mu=1, c=0), dict(lam=2, mu=1, c=1e300)):
+            with self.subTest(bad), self.assertRaises(sw.Bad):
+                sw.known_value("queue_wait", bad)
 
 
 class Expressions(unittest.TestCase):
     def test_values(self):
         self.assertTrue(sw.evaluate("a >= 3 and not b", {"a": 3, "b": 0}))
         self.assertEqual(sw.evaluate("2*a - 1", {"a": 3}), 5)
+
+    def test_a_number_too_big_is_refused(self):
+        """As a whole number of any length, 9 ** 9 ** 9 would keep the computer busy for days."""
+        with self.assertRaises(sw.Bad):
+            sw.evaluate("a == 10 ** 400 % 7", {"a": 1})
 
     def test_code_refused(self):
         for bad in ("__import__('os')", "a.b", "[1]", "(lambda: 1)()"):
@@ -478,6 +492,7 @@ class Shape(unittest.TestCase):
                               ({"order": {"param": "who", "values": "ab"}}, "list of"), ({"known": [{"metric": "x"}]}, "\"value\""), ({"known": [{"metric": "x", "value": 1, "sets": {}}]}, "unknown keys"),
                               ({"extremes": [{"set": ["q", 0], "expect": "x == 0"}]}, "an object"), ({"always": [{"rule": "x"}]}, "list of rules"), ({"arms": ["A", "A"]}, "different"),
                               ({"arms": [{"name": "A"}]}, "names or numbers"), ({"holds": True}, "is text"), ({"run": "python m.py"}, "no randomness"),
+                              ({"seeds": 10 ** 30}, "100,000"), ({"workers": 1000}, "256"), ({"timeout": 0}, "above 0"), ({"timeout": 1e9}, "a million"),
                               ({"tol": 5}, "0.05"), ({"known": [{"metric": "x", "value": 1, "tol": 5}]}, "0.05"), ({"ledgers": [{"stock": "f", "tol": 1}]}, "0.05"),
                               ({"ledgers": [{"stock": "f", "in": "grown"}]}, "lists of columns"), ({"ledgers": [{"stock": "f", "start": "100"}]}, "number"),
                               ({"extremes": [{"set": {}, "expect": "x == 0"}]}, "what to change"), ({"extremes": [{"set": {"q": 0}, "expect": "x == 0", "arms": "A"}]}, "list")):
@@ -507,6 +522,15 @@ class Sweep(unittest.TestCase):
                 code, out, err = cli("sweep", pathlib.Path(t) / "trust.json", "--set", grid, "--seeds", "5")
                 self.assertEqual(code, 0, out + err)
                 self.assertIn("pick {", out)
+
+    def test_too_many_settings_are_refused(self):
+        """They are written out before the first run."""
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(sw.Model, "run", side_effect=AssertionError("a run was started")):
+            (pathlib.Path(t) / "trust.json").write_text(json.dumps(dict(question="q", run="python m.py {a} {b} {c} {seed}", metric="x")))
+            hundred = ",".join(map(str, range(100)))
+            code, _, err = cli("sweep", pathlib.Path(t) / "trust.json", *(x for k in "abc" for x in ("--set", f"{k}={hundred}")))
+            self.assertEqual(code, 2)
+            self.assertIn("1,000,000 settings", err)
 
     def test_largest_that_holds_on_fresh_seeds(self):
         with tempfile.TemporaryDirectory() as t:
@@ -934,8 +958,22 @@ class Units(unittest.TestCase):
                     self.assertEqual(sw.balance(*self.store(unit, write, 0, ticks, keep)), [])
                     self.assertNotIn("why", sw.balance(*self.store(unit, write, 1e-3, ticks, keep))[0])
         self.assertIn("write every digit", sw.balance(*self.store(1, digits(6), 0, 200, single))[0]["why"], "six digits do not show 32 bits")
+        flows = dict(got=lambda r: r.uniform(1, 1.5), ate=lambda r: r.uniform(1, 1.5))
+        self.assertEqual(sw.balance(*self.store(1, digits(7), 0, 60, single, **flows)), [], "seven digits in every column, whatever its size, are how C# writes 32 bits")
+        self.assertTrue(sw.balance(*self.store(1800, lambda x: f"{x:.2f}", 5e-5, **flows)), "an account of 90,000.00 has seven digits too, but its flows have fewer")
         rows = [{**r, **{k: repr(float(r[k]) * 1e-15) for k in ("food", "got", "ate")}} for r in Ledger.rows(self, [(7, 5)])]
         self.assertEqual(sw.balance(rows, {**self.LED, "start": 1e-14}), [{"row": 7, "day": "7", "gap": 5e-15}])
+
+    def test_two_units_of_the_last_digit_are_no_leak(self):
+        """Not even when they are missing only once: a row adds up four rounded numbers."""
+        for gap, leaks in ((.1, 0), (.2, 0), (.3, 1)):
+            food, rows, hazy = 50.0, [], {}
+            for day in range(60):
+                food += (.3 if day % 2 else -.3) - gap * (day == 30)
+                rows.append({"day": str(day), "food": f"{food:.1f}", "got": "1.3" if day % 2 else "1.0", "ate": "1.0" if day % 2 else "1.3"})
+            with self.subTest(gap):
+                self.assertEqual(len(sw.balance(rows, {**self.LED, "start": 50}, hazy)), leaks)
+                self.assertEqual("food" in hazy, not leaks)
 
     def test_a_flow_that_comes_back(self):
         """A third of a unit a day, written as 0.33, is wrong by as much every day. A tenth is right, and hides nothing."""
@@ -1096,7 +1134,7 @@ class Comparing(unittest.TestCase):
 
     def test_a_whole_step_goes_to_sizes_that_divide_it(self):
         """No week ends on a step of 3 days, so there a weekly market is missed. That is no fault of a model that steps by the week."""
-        for start, tried in ((7, [7, 1]), (14, [14, 7, 2]), (30, [30, 15, 6]), (4, [4, 2, 1]), (2, [2, 1]), (1, None), (7.5, None)):
+        for start, tried in ((7, [7, 1]), (14, [14, 7, 2]), (30, [30, 15, 6]), (4, [4, 2, 1]), (2, [2, 1]), (1, None), (7.5, None), (2_000_003, None)):
             got, rep, out = self.go(lambda r, seed, now: {"x": (300 if start % now["dt"] == 0 else 100) + r.gauss(0, 5)}, steps=[{"param": "dt", "value": start, "whole": True}])
             self.assertEqual((got, rep and rep["checks"]["step"]["steps"][0]["tried"]), (0, tried) if tried else (2, {}), out)
 
