@@ -21,3 +21,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: ai-docs/notes/baseline.md, T-20261221-1
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-003 · 2026-12-21 · The balance check failed an honest model over its trace's rounding
+- Trigger: a documentation example without a leak was reported as "LEAK ... off by -6e-06"; its trace had 6 decimals and the store was almost empty
+- Hypothesis: tolerance scaled with the stock's size, so near zero it fell below the last decimal written
+- Rule: a balance tolerance is never tighter than the rounding of the trace; test it on nearly empty stocks
+- Evidence: C-20261221-3, `test_rounded_trace_is_not_a_slow_leak`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21

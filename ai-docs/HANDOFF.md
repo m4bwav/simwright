@@ -1,6 +1,6 @@
 # simwright handoff
 
-Status: 0.1.0 is public (2026-12-21) and the name simwright is final.
+Status: 0.1.1 is public (2026-12-21) and the name simwright is final.
 Next work: first real use, then the ideas below.
 
 - Before relying on "passes its tests", rerun `python -m unittest discover -s tests` (about a minute).

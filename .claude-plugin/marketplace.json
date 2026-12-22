@@ -10,7 +10,7 @@
     {
       "name": "simwright",
       "source": "./",
-      "version": "0.1.0",
+      "version": "0.1.1",
       "description": "Build simulations of systems that change over time and check whether their answers hold: smaller time steps, balances at every step, many seeds, extreme inputs and known answers. sw.py new, check, ledger, sweep, known."
     }
   ]
