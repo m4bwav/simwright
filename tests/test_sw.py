@@ -1,4 +1,4 @@
-import json, math, pathlib, random, subprocess, sys, tempfile, unittest
+import json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills" / "simwright" / "scripts"
@@ -259,7 +259,153 @@ class Critic(unittest.TestCase):
             self.assertNotIn("Traceback", err)
 
 
+class Started(unittest.TestCase):
+    """The model is any program, named the way its author would name it."""
+
+    def folder(self, t, body):
+        """A model that is started through a program of its own: a .cmd on Windows, a script with a #! line elsewhere."""
+        t = pathlib.Path(t) / "my model"
+        (t / "bin").mkdir(parents=True)
+        (t / "bin" / "m.py").write_text(body)
+        if os.name == "nt":
+            (t / "bin" / "model.cmd").write_text(f'@"{sys.executable}" "%~dp0m.py" %*\n')
+        else:
+            (t / "bin" / "model").write_text(f'#!/bin/sh\n"{sys.executable}" "$(dirname "$0")/m.py" "$@"\n')
+            (t / "bin" / "model").chmod(0o755)
+        return t
+
+    def check(self, t, run, **spec):
+        (t / "trust.json").write_text(json.dumps({"question": "q", "run": run, "metric": "x", "seeds": 20, **spec}))
+        began = time.time()
+        code, out, err = cli("check", t / "trust.json")
+        self.assertNotIn("Traceback", err)
+        return code, out + err, time.time() - began
+
+    def test_program_beside_the_trust_file(self):
+        ways = ["bin/model {seed}", "./bin/model {seed}", ["bin/model", "{seed}"]]
+        if os.name == "nt":
+            ways += ["bin\\model {seed}", "bin\\model.cmd {seed}", ".\\bin\\model.cmd {seed}", "bin/model.cmd {seed}", ["bin\\model.cmd", "{seed}"]]
+        with tempfile.TemporaryDirectory() as t:
+            t = self.folder(t, "import sys, random\nprint('{\"x\": %f}' % random.Random(sys.argv[1]).random())")
+            exact = t / "bin" / ("model.cmd" if os.name == "nt" else "model")
+            for run in ways + [f'"{exact}" {{seed}}', f'"{exact.as_posix()}" {{seed}}']:
+                with self.subTest(run):
+                    code, out, _ = self.check(t, run)
+                    self.assertEqual(code, 0, out)
+
+    def test_what_cannot_start_is_exit_2(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = self.folder(t, "")
+            for run in ("bin/m.py {seed}", "nothere {seed}", "bin/nothere {seed}", "'open {seed}"):
+                with self.subTest(run):
+                    code, out, _ = self.check(t, run)
+                    self.assertEqual(code, 2, out)
+                    self.assertIn("cannot", out)
+
+    def test_endless_model_is_stopped_with_its_children(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = self.folder(t, "import pathlib, time\np = pathlib.Path(__file__).with_name('beat')\nwhile True:\n    p.write_text(str(time.time()))\n    time.sleep(.05)")
+            code, out, took = self.check(t, "bin/model {seed}", timeout=2)
+            self.assertEqual(code, 2, out)
+            self.assertIn("ran past 2 s", out)
+            self.assertLess(took, 20)
+            time.sleep(.5)
+            last = (t / "bin" / "beat").read_text()
+            time.sleep(.5)
+            self.assertEqual((t / "bin" / "beat").read_text(), last, "the model is still running")
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class JavaScript(unittest.TestCase):
+    """The flows template written in JavaScript, under the template's own checks."""
+
+    def check(self, fault=None, **over):
+        spec = json.loads((ROOT / "skills/simwright/templates/flows/trust.json").read_text(encoding="utf-8"))
+        spec.update(run=spec["run"].replace("python model.py", "node model.mjs") + (f" --fault {fault}" if fault else ""), files=["model.mjs"], **over)
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            shutil.copy(FIX / "js" / "model.mjs", t)
+            (t / "trust.json").write_text(json.dumps(spec))
+            code, out, err = cli("check", t / "trust.json")
+            rep = json.loads((t / "report.json").read_text(encoding="utf-8")) if code != 2 else {}
+        self.assertNotIn("Traceback", err)
+        return code, rep, out + err
+
+    def test_passes_the_checks_the_python_one_passes(self):
+        code, rep, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(set(rep["not_run"]), {"order"})
+        self.assertIn("model.mjs", rep["files"])
+
+    def test_same_numbers_as_python_without_noise(self):
+        got = []
+        for run in ([shutil.which("node"), str(FIX / "js" / "model.mjs")], [sys.executable, str(ROOT / "skills/simwright/templates/flows/model.py")]):
+            got.append(json.loads(subprocess.run([*run, "--noise", "0"], capture_output=True, text=True).stdout)["fish"])
+        self.assertAlmostEqual(*got, places=4)
+
+    def test_faults_are_found(self):
+        for fault, failed in (("leak", "ledger"), ("unseeded", "repeat")):
+            with self.subTest(fault):
+                code, rep, out = self.check(fault)
+                self.assertEqual(code, 1, out)
+                self.assertIn(failed, rep["failed"])
+
+    def test_nan_and_infinity_in_a_trace_break_the_row_rule(self):
+        for fault in ("nan", "infinity"):
+            with self.subTest(fault):
+                code, rep, out = self.check(fault, ledgers="only the row rules here")
+                self.assertEqual((code, rep.get("failed")), (1, ["always"]), out)
+                self.assertIn("breaks at row 7", rep["checks"]["always"]["says"])
+
+    def test_nan_printed_as_null(self):
+        code, _, out = self.check("null")
+        self.assertEqual(code, 2)
+        self.assertIn("null", out)
+        code, _, out = self.check("nullstore")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Printed as null", out)
+
+    def test_decimal_comma_is_named(self):
+        code, _, out = self.check("comma")
+        self.assertEqual(code, 2)
+        self.assertIn("decimal comma", out)
+
+
+class Shape(unittest.TestCase):
+    """A trust file of the wrong shape is exit 2 with the reason, never a crash that looks like a failed check."""
+
+    def test_refused_with_a_reason(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / "m.py").write_text("print('{\"x\": 1}')")
+            for bad, word in (({"steps": {"param": "dt", "value": 1}}, "steps"), ({"steps": [{"param": "dt"}]}, "value"), ({"ledgers": ["food"]}, "stock"),
+                              ({"extremes": [{"set": {}}]}, "expect"), ({"arms": "A"}, "arms"), ({"always": "store >= 0"}, "list of rules"), ({"run": []}, "run"),
+                              ({"seeds": "many"}, "whole number"), ({"seeds": 0}, "1 or more"), ({"tol": "5%"}, "number"), ({"params": ["x"]}, "object")):
+                with self.subTest(bad):
+                    (t / "trust.json").write_text(json.dumps({"question": "q", "run": "python m.py {seed}", "metric": "x", **bad}))
+                    code, out, err = cli("check", t / "trust.json")
+                    self.assertEqual(code, 2, out + err)
+                    self.assertIn(word, err)
+                    self.assertNotIn("Traceback", err)
+
+    def test_a_reason_is_not_a_rule(self):
+        for text in ("a step is a day", "nothing is negative", "no stock", "rows hold text -> no rule"):
+            self.assertFalse(sw.is_rule(text), text)
+        for text in ("store >= 0", "food == 1", "a > 0 and b < 3"):
+            self.assertTrue(sw.is_rule(text), text)
+
+
 class Sweep(unittest.TestCase):
+    def test_every_template_can_be_swept(self):
+        for kind, grid in (("agents", None), ("flows", "harvest=0.2,0.3"), ("events", "arrive=0.3,0.5")):
+            with self.subTest(kind), tempfile.TemporaryDirectory() as t:
+                self.assertEqual(cli("new", t, "--kind", kind)[0], 0)
+                spec = json.loads((pathlib.Path(t) / "trust.json").read_text(encoding="utf-8"))
+                grid = grid or "{}={}".format(*next(iter(spec["params"].items())))
+                code, out, err = cli("sweep", pathlib.Path(t) / "trust.json", "--set", grid, "--seeds", "5")
+                self.assertEqual(code, 0, out + err)
+                self.assertIn("pick {", out)
+
     def test_largest_that_holds_on_fresh_seeds(self):
         with tempfile.TemporaryDirectory() as t:
             (pathlib.Path(t) / "m.py").write_text("import sys,random,json\nq,s=float(sys.argv[1]),sys.argv[2]\nprint(json.dumps({'left':100-q+random.Random(s).gauss(0,5)}))")

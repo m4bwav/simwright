@@ -3,14 +3,14 @@ name: simwright
 description: "Load before running, trusting or writing a simulation of something that changes over time: a settlement, bakery, ecosystem, epidemic, queue, factory or economy model. Its sw.py checks whether the answer holds (smaller time step, food or money balance, many seeds, extremes, known answers) and starts new models with those checks. Use on 'which plan does my model favour', 'why do my settlers die, is that real or is the simulation off', 'simulate X over a year', 'write an agent-based model', 'largest sustainable quota', 'refresh simwright'. Not for game balance or fun (ludowright), maps (procwright), one-shot ranges or data fitting (datawright), or ML experiments (mlwright)."
 license: MIT
 metadata:
-  version: "0.1.1"
+  version: "0.1.2"
 ---
 
 # simwright
 
 A simulation that runs is not evidence. Most wrong ones look plausible, so the answer you give rests on a check that ran, and its report says which checks did not.
 
-`SW` means `python "<this folder>/scripts/sw.py"` (`python3` on macOS and Linux). Python 3.9+, standard library only. The model can be in any language: it only has to print a JSON line of numbers.
+`SW` means `python "<this folder>/scripts/sw.py"` (`python3` on macOS and Linux). Python 3.9+, standard library only. The model can be in any language: it only has to print a JSON line of numbers ([references/method.md](references/method.md), "Another language").
 
 ## Step 0: freshness
 

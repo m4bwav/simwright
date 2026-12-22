@@ -7,7 +7,8 @@
   sweep trust.json --set k=1,2,3 [--set ...]      grid over seeds, winner confirmed on fresh seeds
   known [NAME k=v ...]                 analytic answers to test a model against
 
-The model is any command that prints a JSON object of numbers on its last JSON line.
+The model is any command, in any language, that prints a JSON object of numbers on its last JSON line.
+The command starts in the folder of the trust file. Its program is looked for there, then on the PATH.
 Exit codes: 0 all declared checks passed, 1 a check failed, 2 bad input or the model did not run.
 """
 import argparse
@@ -22,11 +23,16 @@ import os
 import pathlib
 import re
 import shlex
+import shutil
+import signal
 import statistics as st
 import subprocess
 import sys
 import tempfile
+import threading
 import time
+import traceback
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 WORKERS = max(2, min(24, (os.cpu_count() or 4) - 2))
@@ -42,6 +48,9 @@ WHY_SKIPPED = {
 
 
 SKIPPABLE = {"steps": "step", "ledgers": "ledger", "always": "always", "extremes": "extremes", "order": "order", "known": "known"}
+
+
+SHAPES = {"steps": ("param", "value"), "ledgers": ("stock",), "extremes": ("set", "expect"), "known": ("metric",)}
 
 
 class Bad(Exception):
@@ -91,6 +100,14 @@ def evaluate(text, names):
         raise Bad(f"\"{text}\" cannot be worked out: {e}")
 
 
+def is_rule(text):
+    """Does this read as a rule such as store >= 0, and not as a sentence?"""
+    try:
+        return any(isinstance(n, ast.Compare) and type(n.ops[0]) in OPS for n in ast.walk(ast.parse(text, mode="eval")))
+    except (SyntaxError, ValueError):
+        return False
+
+
 # ---------- known answers ----------
 
 def erlang_c(lam, mu, c):
@@ -136,10 +153,85 @@ def known_value(name, args):
 
 # ---------- running the model ----------
 
+def words(command):
+    """A command line as its words. On Windows a backslash separates folders, so it stays."""
+    lex = shlex.shlex(command, posix=True)
+    lex.whitespace_split, lex.commenters = True, ""
+    if os.name == "nt":
+        lex.escape = ""
+    try:
+        return list(lex)
+    except ValueError as e:
+        raise Bad(f"cannot read \"run\": {e}: {command}")
+
+
+def program(name, folder):
+    """What to start, seen from the trust file's folder. Left alone, Windows looks in the caller's folder and never finds a .cmd."""
+    if name in ("python", "python3"):
+        return sys.executable
+    if os.name != "nt":
+        return name
+    here, ends = pathlib.Path(folder, name), (".exe", ".cmd", ".bat", ".com")
+    for f in [here] if here.suffix.lower() in ends else [here.with_name(here.name + e) for e in ends]:
+        if f.is_file():
+            return str(f)
+    found = shutil.which(name)
+    if found and os.path.isabs(found):
+        return found
+    raise Bad(f"cannot start {name}: " + ("it is not a program; put its interpreter first, as in \"node model.mjs\"" if here.is_file() else f"it is not in {folder} and not on the PATH"))
+
+
+def stop(pid):
+    """Stop a model and everything it started: a child left alive would hold the pipe open, and sw.py with it."""
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
+        return
+    children = {}
+    try:
+        for line in subprocess.run(["ps", "-A", "-o", "pid=,ppid="], capture_output=True, text=True).stdout.splitlines():
+            child, parent = map(int, line.split())
+            children.setdefault(parent, []).append(child)
+    except (OSError, ValueError):
+        pass
+    todo = [pid]
+    while todo:
+        one = todo.pop()
+        todo += children.get(one, [])
+        try:
+            os.kill(one, signal.SIGKILL)
+        except OSError:
+            pass
+
+
+def start(parts, folder, limit):
+    """Run a command to its end, or stop all of it at the limit."""
+    p = subprocess.Popen(parts, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         text=True, encoding="utf-8", errors="replace")
+    try:
+        out, err = p.communicate(timeout=limit)
+    except BaseException:
+        stop(p.pid)
+        try:
+            p.communicate(timeout=5)
+        except (subprocess.TimeoutExpired, OSError, ValueError):
+            pass
+        raise
+    return p.returncode, out, err
+
+
+def declared(spec):
+    """The spec without the checks its author waived in words."""
+    return {k: v for k, v in spec.items() if not (k in SKIPPABLE and isinstance(v, str))}
+
+
 class Model:
     def __init__(self, spec, folder):
+        spec = declared(spec)
         self.spec, self.folder = spec, folder
         self.base = dict(spec.get("params", {}))
+        rules = [spec.get("holds") or ""] + [e["expect"] for e in spec.get("extremes") or []]
+        self.wanted = {spec["metric"], *(k["metric"] for k in spec.get("known") or []), *re.findall(r"[A-Za-z_]\w*", " ".join(rules))}
+        self.nulls, self.lock = Counter(), threading.Lock()
         for s in spec.get("steps") or []:
             if self.base.setdefault(s["param"], s["value"]) != s["value"]:
                 raise Bad(f"step '{s['param']}' is {s['value']} under \"steps\" but {self.base[s['param']]} under \"params\"; leave it out of params")
@@ -150,7 +242,7 @@ class Model:
         if arm is not None:
             vals["arm"] = arm
         cmd = self.spec["run"]
-        parts = shlex.split(cmd) if isinstance(cmd, str) else list(cmd)
+        parts = words(cmd) if isinstance(cmd, str) else list(cmd)
         if trace:
             parts += self.spec.get("trace_args", [])
             vals["trace"] = trace
@@ -165,19 +257,18 @@ class Model:
         for name in over:
             if name not in used:
                 raise Bad(f"'{name}' is varied but \"run\" has no {{{name}}}, so it would change nothing")
-        if parts[0] in ("python", "python3"):
-            parts[0] = sys.executable
-        self.runs += 1
+        parts[0] = program(parts[0], self.folder)
+        with self.lock:
+            self.runs += 1
         try:
-            r = subprocess.run(parts, cwd=self.folder, capture_output=True, text=True, encoding="utf-8",
-                               errors="replace", stdin=subprocess.DEVNULL, timeout=self.spec.get("timeout", 120))
-        except FileNotFoundError:
-            raise Bad(f"cannot start {parts[0]}")
+            code, stdout, stderr = start(parts, self.folder, self.spec.get("timeout", 120))
+        except OSError as e:
+            raise Bad(f"cannot start {parts[0]}: {e.strerror or e}. If it is a script, put its interpreter first, as in \"node model.mjs\"")
         except subprocess.TimeoutExpired:
             raise Bad(f"the model ran past {self.spec.get('timeout', 120)} s: {' '.join(parts)}")
-        if r.returncode:
-            raise Bad(f"the model stopped with exit code {r.returncode}: {' '.join(parts)}\n{r.stderr[-600:]}")
-        for line in reversed(r.stdout.splitlines()):
+        if code:
+            raise Bad(f"the model stopped with exit code {code}: {' '.join(parts)}\n{stderr[-600:]}")
+        for line in reversed(stdout.splitlines()):
             if line.strip().startswith("{"):
                 try:
                     got = json.loads(line)
@@ -187,11 +278,16 @@ class Model:
                 odd = [k for k, v in nums.items() if not math.isfinite(v)]
                 if odd:
                     raise Bad(f"the model printed a value that is not a number for {odd}: {' '.join(parts)}")
+                nulls = [k for k, v in got.items() if v is None]
+                if self.wanted & set(nulls):
+                    raise Bad(f"the model printed null for {nulls}, which is how JavaScript and others write NaN or infinity: {' '.join(parts)}")
+                with self.lock:
+                    self.nulls.update(nulls)
                 for k, v in vals.items():  # inputs can be named in "holds" and "expect"
                     if k in used and k not in nums and k not in ("seed", "trace") and isinstance(v, (int, float)):
                         nums[k] = float(v)
                 return nums
-        raise Bad(f"no JSON line from: {' '.join(parts)}\n{r.stderr[-600:]}")
+        raise Bad(f"no JSON line from: {' '.join(parts)}\n{stderr[-600:]}")
 
     def many(self, arms, seeds, **over):
         jobs = [(a, s) for a in arms for s in seeds]
@@ -322,9 +418,23 @@ def rounding(rows, led):
 def read_csv(path):
     try:
         with open(path, newline="", encoding="utf-8-sig") as f:
-            return list(csv.DictReader(f))
-    except OSError as e:
+            rows = list(csv.DictReader(f))
+    except (OSError, UnicodeDecodeError, csv.Error) as e:
         raise Bad(f"cannot read the trace: {e}")
+    for i, r in enumerate(rows):
+        if None in r:
+            raise Bad(f"trace row {i + 1} has more values than the header has names. A decimal comma does that: write 1.5, not 1,5")
+    return rows
+
+
+def cells(row, rule, i):
+    """The numbers in a trace row, and whether those the rule names are finite. NaN and infinity are read as each language writes them."""
+    nums = {k: float(v) for k, v in row.items() if re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?|[-+]?(nan|inf|infinity)", v or "", re.I)}
+    named = [k for k in re.findall(r"[A-Za-z_]\w*", rule) if k in row]
+    for k in named:
+        if k not in nums:
+            raise Bad(f"trace row {i + 1} has '{row[k]}' under '{k}', which is not a number")
+    return nums, all(math.isfinite(nums[k]) for k in named)
 
 
 def differs(old, new, spec, means=True):
@@ -357,8 +467,8 @@ def halve(value, times, kind):
 
 
 def run_checks(spec, folder):
-    spec = {k: v for k, v in spec.items() if not (k in SKIPPABLE and isinstance(v, str))}
     m = Model(spec, folder)
+    spec = m.spec
     arms, seeds = spec.get("arms") or [None], range(spec.get("first_seed", 1), spec.get("first_seed", 1) + spec.get("seeds", 30))
     res = {}
     began = time.time()
@@ -425,8 +535,8 @@ def run_checks(spec, folder):
                         leaks.append({"arm": a, "seed": s, "stock": led["stock"], "first": bad[0], "rows": len(bad), "total": round(sum(b["gap"] for b in bad), 4)})
                 for rule in spec.get("always", []):
                     for j, r in enumerate(rows):
-                        nums = {k: float(v) for k, v in r.items() if re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?|[-+]?(nan|inf)", v or "")}
-                        if not evaluate(rule, nums):
+                        nums, finite = cells(r, rule, j)
+                        if not finite or not evaluate(rule, nums):
                             broken.append({"arm": a, "seed": s, "rule": rule, "row": j + 1, list(r)[0]: r[list(r)[0]]})
                             break
         if spec.get("ledgers"):
@@ -493,17 +603,30 @@ def load_spec(path):
     for need in ("question", "run", "metric"):
         if need not in spec:
             raise Bad(f"{p.name} needs \"{need}\"")
+    if not isinstance(spec["run"], (str, list)) or not spec["run"]:
+        raise Bad("\"run\" is a command, or a list of its words")
     known = {"question", "run", "metric", "better", "holds", "need", "arms", "params", "seeds", "first_seed", "steps", "tol", "tol_abs",
              "trace_args", "ledgers", "always", "extremes", "order", "known", "assumptions", "files", "timeout"}
     if spec.get("better", "higher") not in ("higher", "lower"):
         raise Bad("\"better\" is \"higher\" or \"lower\"")
-    if spec.get("seeds", 30) < 1:
-        raise Bad("\"seeds\" must be 1 or more")
     odd = [k for k in spec if k not in known and not k.startswith("_")]
     if odd:
         raise Bad(f"{p.name} has unknown keys {odd}; known keys are {sorted(known)}")
-    if "{seed}" not in (spec["run"] if isinstance(spec["run"], str) else " ".join(spec["run"])):
+    if "{seed}" not in (spec["run"] if isinstance(spec["run"], str) else " ".join(map(str, spec["run"]))):
         raise Bad("\"run\" has no {seed}: make the seed settable first")
+    for key, needs in SHAPES.items():
+        v = spec.get(key)
+        if v and not isinstance(v, str) and not (isinstance(v, list) and all(isinstance(x, dict) and all(n in x for n in needs) for x in v)):
+            raise Bad(f"\"{key}\" is a list of objects, each with " + " and ".join(f"\"{n}\"" for n in needs) + f", or a reason in words why the check does not apply; it is {json.dumps(v)[:120]}")
+    for keys, kind, name in ((("arms", "trace_args", "assumptions", "files"), list, "a list"), (("params",), dict, "an object of names and values"),
+                             (("seeds", "first_seed"), int, "a whole number"), (("need", "tol", "tol_abs", "timeout"), (int, float), "a number")):
+        for key in keys:
+            if key in spec and (not isinstance(spec[key], kind) or isinstance(spec[key], bool)):
+                raise Bad(f"\"{key}\" is {name}; it is {json.dumps(spec[key])[:120]}")
+    if spec.get("seeds", 30) < 1:
+        raise Bad("\"seeds\" must be 1 or more")
+    if isinstance(spec.get("always"), str) and is_rule(spec["always"]):
+        raise Bad(f"\"always\" is a list of rules: [\"{spec['always']}\"]. A plain string means the check does not apply")
     return spec, p.resolve().parent
 
 
@@ -537,6 +660,8 @@ def cmd_check(a):
     if settled is not base:
         lines += block("Result at the smaller step", settled)
     lines += ["", "## Assumptions", ""] + ([f"- {x}" for x in spec.get("assumptions", [])] or ["- none listed: add them to trust.json"])
+    if m.nulls:
+        lines += ["", "Printed as null, which is how JavaScript and others write NaN: " + ", ".join(f"{k} in {n} of {m.runs} runs" for k, n in m.nulls.items()) + "."]
     lines += ["", f"{m.runs} runs. Files: {hashes or 'not hashed; list them under files'}.", ""]
     (out / "report.md").write_text("\n".join(lines), encoding="utf-8")
     print("\n".join(lines))
@@ -661,6 +786,10 @@ def main(argv=None):
         return a.f(a)
     except Bad as e:
         print(f"sw.py: {e}", file=sys.stderr)
+        return 2
+    except Exception as e:  # exit 1 is kept for a failed check
+        traceback.print_exc()
+        print(f"sw.py: stopped by {type(e).__name__}: {e}. Look at the shape of the trust file first; if it is right, this is a fault in sw.py", file=sys.stderr)
         return 2
 
 
