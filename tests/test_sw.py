@@ -1,4 +1,4 @@
-import contextlib, io, json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
+import contextlib, io, json, math, os, pathlib, random, shutil, signal, struct, subprocess, sys, tempfile, time, unittest
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -34,15 +34,29 @@ class Known(unittest.TestCase):
                                  ("lotka_v", dict(a=2 / 3, b=4 / 3, g=1, d=1, x=1, y=1), 2.333333), ("extinct", dict(b=1, d=.5, n0=3), .125)]:
             self.assertAlmostEqual(sw.known_value(name, args), want, places=4, msg=name)
 
-    def test_unstable_queue_refused(self):
-        with self.assertRaises(sw.Bad):
-            sw.known_value("queue_wait", dict(lam=2, mu=1))
+    def test_queue_with_many_servers(self):
+        """Beyond about 150 of them the powers and factorials of the usual formula no longer fit in a number."""
+        for lam, c in ((190, 200), (95, 100), (9900, 10000)):
+            terms = [k * math.log(lam) - math.lgamma(k + 1) for k in range(c)]
+            last, most = c * math.log(lam) - math.lgamma(c + 1) - math.log(1 - lam / c), max(terms)
+            waits = math.exp(last - most) / (sum(math.exp(x - most) for x in terms) + math.exp(last - most))
+            self.assertAlmostEqual(sw.known_value("queue_wait", dict(lam=lam, mu=1, c=c)) * (c - lam) / waits, 1, places=6, msg=c)
+
+    def test_queue_refused(self):
+        for bad in (dict(lam=2, mu=1), dict(lam=1, mu=1, c=2.5), dict(lam=2, mu=1, c=0), dict(lam=2, mu=1, c=1e300)):
+            with self.subTest(bad), self.assertRaises(sw.Bad):
+                sw.known_value("queue_wait", bad)
 
 
 class Expressions(unittest.TestCase):
     def test_values(self):
         self.assertTrue(sw.evaluate("a >= 3 and not b", {"a": 3, "b": 0}))
         self.assertEqual(sw.evaluate("2*a - 1", {"a": 3}), 5)
+
+    def test_a_number_too_big_is_refused(self):
+        """As a whole number of any length, 9 ** 9 ** 9 would keep the computer busy for days."""
+        with self.assertRaises(sw.Bad):
+            sw.evaluate("a == 10 ** 400 % 7", {"a": 1})
 
     def test_code_refused(self):
         for bad in ("__import__('os')", "a.b", "[1]", "(lambda: 1)()"):
@@ -331,17 +345,75 @@ class Started(unittest.TestCase):
                     self.assertEqual(code, 2, out)
                     self.assertIn("cannot", out)
 
-    def test_endless_model_is_stopped_with_its_children(self):
+    # writes a file again and again; it ends by itself after 40 s, or when told to, so that a failed test leaves nothing behind
+    BEAT = """import pathlib, sys, time
+here, end = pathlib.Path(__file__).parent, time.time() + 40
+while time.time() < end and not (here / 'stop').exists():
+    (here / 'beat').write_text(str(time.time()))
+    time.sleep(.05)
+"""
+
+    @contextlib.contextmanager
+    def beating(self, body=BEAT, start=""):
+        """A folder with that model, and with start.py, another way to begin it."""
         with tempfile.TemporaryDirectory() as t:
-            t = self.folder(t, "import pathlib, time\np = pathlib.Path(__file__).with_name('beat')\nwhile True:\n    p.write_text(str(time.time()))\n    time.sleep(.05)")
-            code, out, took = self.check(t, "bin/model {seed}", timeout=2)
-            self.assertEqual(code, 2, out)
-            self.assertIn("ran past 2 s", out)
-            self.assertLess(took, 20)
-            time.sleep(.5)
-            last = (t / "bin" / "beat").read_text()
-            time.sleep(.5)
-            self.assertEqual((t / "bin" / "beat").read_text(), last, "the model is still running")
+            t = self.folder(t, body)
+            (t / "start.py").write_text(start)
+            try:
+                yield t
+            finally:
+                (t / "bin" / "stop").touch()
+                time.sleep(.5)
+
+    def still(self, t):
+        """Has the writing ended?"""
+        time.sleep(.5)
+        last = (t / "bin" / "beat").read_text()
+        time.sleep(.5)
+        return (t / "bin" / "beat").read_text() == last
+
+    def test_endless_model_is_stopped_with_its_children(self):
+        """Also when what started it has ended, for then nothing leads from the one to the other any more, or when it is in a session of its own."""
+        for run, how in (("bin/model {seed}", ""), ("python start.py {seed}", "Popen([sys.executable, 'bin/m.py'])"),
+                         ("python start.py {seed}", "run([sys.executable, 'bin/m.py'], start_new_session=True)")):
+            with self.subTest(run, how=how), self.beating(start=f"import subprocess, sys\nsubprocess.{how}") as t:
+                code, out, took = self.check(t, run, timeout=2)
+                self.assertEqual(code, 2, out)
+                self.assertIn("ran past 2 s", out)
+                self.assertLess(took, 20)
+                self.assertTrue(self.still(t), "the model is still running")
+
+    def test_a_system_without_a_shell(self):
+        """As the smallest containers are."""
+        with tempfile.TemporaryDirectory() as t, mock.patch.dict(os.environ, PATH=""):
+            code, out, _ = self.check(pathlib.Path(t), [sys.executable, "-c", "import sys; print('{\"x\": %s}' % sys.argv[1])", "{seed}"])
+            self.assertEqual(code, 0, out)
+
+    def test_models_end_with_the_script(self):
+        """However it ends: by the key that stops a program, a polite request, or no warning at all."""
+        for end in ("SIGINT", "SIGTERM", "SIGKILL") if os.name != "nt" else ("SIGTERM",):  # on Windows this is the end at once
+            with self.subTest(end), self.beating() as t:
+                (t / "trust.json").write_text(json.dumps({"question": "q", "run": "bin/model {seed}", "metric": "x"}))
+                p = subprocess.Popen([sys.executable, str(SCRIPTS / "sw.py"), "check", str(t / "trust.json")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                while not (t / "bin" / "beat").exists() and p.poll() is None:
+                    time.sleep(.05)
+                p.send_signal(getattr(signal, end))
+                p.wait(20)
+                self.assertTrue(self.still(t), "the model is still running")
+
+    def test_what_a_run_leaves_for_the_next_one_lives_on(self):
+        """A build server, say: it does not hold the output of the run that started it."""
+        start = """import pathlib, subprocess, sys
+if not pathlib.Path('bin/beat').exists():
+    subprocess.Popen([sys.executable, 'bin/m.py'], stdin=-3, stdout=-3, stderr=-3)
+    while not pathlib.Path('bin/beat').exists():
+        pass
+print('{"x": %s}' % sys.argv[1])"""
+        with self.beating(start=start) as t:
+            (t / "trust.json").write_text(json.dumps({"question": "q", "run": "python start.py {seed}", "metric": "x", "seeds": 3, "workers": 1}))
+            code, out, err = program("check", t / "trust.json")
+            self.assertNotEqual(code, 2, out + err)
+            self.assertFalse(self.still(t), "the server was stopped")
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node")
@@ -427,6 +499,7 @@ class Shape(unittest.TestCase):
                               ({"order": {"param": "who", "values": "ab"}}, "list of"), ({"known": [{"metric": "x"}]}, "\"value\""), ({"known": [{"metric": "x", "value": 1, "sets": {}}]}, "unknown keys"),
                               ({"extremes": [{"set": ["q", 0], "expect": "x == 0"}]}, "an object"), ({"always": [{"rule": "x"}]}, "list of rules"), ({"arms": ["A", "A"]}, "different"),
                               ({"arms": [{"name": "A"}]}, "names or numbers"), ({"holds": True}, "is text"), ({"run": "python m.py"}, "no randomness"),
+                              ({"seeds": 10 ** 30}, "100,000"), ({"workers": 1000}, "256"), ({"timeout": 0}, "above 0"), ({"timeout": 1e9}, "a million"),
                               ({"tol": 5}, "0.05"), ({"known": [{"metric": "x", "value": 1, "tol": 5}]}, "0.05"), ({"ledgers": [{"stock": "f", "tol": 1}]}, "0.05"),
                               ({"ledgers": [{"stock": "f", "in": "grown"}]}, "lists of columns"), ({"ledgers": [{"stock": "f", "start": "100"}]}, "number"),
                               ({"extremes": [{"set": {}, "expect": "x == 0"}]}, "what to change"), ({"extremes": [{"set": {"q": 0}, "expect": "x == 0", "arms": "A"}]}, "list")):
@@ -456,6 +529,15 @@ class Sweep(unittest.TestCase):
                 code, out, err = cli("sweep", pathlib.Path(t) / "trust.json", "--set", grid, "--seeds", "5")
                 self.assertEqual(code, 0, out + err)
                 self.assertIn("pick {", out)
+
+    def test_too_many_settings_are_refused(self):
+        """They are written out before the first run."""
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(sw.Model, "run", side_effect=AssertionError("a run was started")):
+            (pathlib.Path(t) / "trust.json").write_text(json.dumps(dict(question="q", run="python m.py {a} {b} {c} {seed}", metric="x")))
+            hundred = ",".join(map(str, range(100)))
+            code, _, err = cli("sweep", pathlib.Path(t) / "trust.json", *(x for k in "abc" for x in ("--set", f"{k}={hundred}")))
+            self.assertEqual(code, 2)
+            self.assertIn("1,000,000 settings", err)
 
     def test_largest_that_holds_on_fresh_seeds(self):
         with tempfile.TemporaryDirectory() as t:
@@ -853,6 +935,115 @@ class Honest(unittest.TestCase):
         self.assertNotIn("one at a time", self.go(cache, "{seed}", head=self.PLAIN)[2])
 
 
+def single(x):
+    """The 32-bit number nearest to x."""
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
+def digits(n):
+    return lambda x: f"{x:.{n}g}"
+
+
+class Units(unittest.TestCase):
+    """A stock in moles is the same stock as in nanomoles, and in every language that can write it. What its numbers cannot show is said."""
+
+    go, PLAIN, LED = Critic.go, Untested.PLAIN, {"stock": "food", "in": ["got"], "out": ["ate"]}
+
+    def store(self, unit=1.0, write=repr, lost=0.0, ticks=1, keep=float, flow=None, got=lambda r: r.uniform(.5, 1.5), ate=lambda r: r.uniform(.5, 1.5)):
+        """300 days of a store of about 50 units that changes so many times a day. `keep` is how the model holds a number, `flow` how it holds what comes and
+        goes, if that is another way; the share `lost` vanishes every day."""
+        rng, food, flow = random.Random(1), keep(50 * unit), flow or keep
+        start, rows = food, []
+        for day in range(300):
+            come, go, more, less = 0.0, 0.0, flow(got(rng) * unit / ticks), flow(ate(rng) * unit / ticks)
+            for _ in range(ticks):
+                food, come = keep(food + more), flow(come + more)
+                food, go = keep(food - less), flow(go + less)
+            food = keep(food - food * lost)
+            rows.append({"day": str(day), "food": write(food), "got": write(come), "ate": write(go)})
+        return rows, {**self.LED, "start": start}
+
+    def test_a_ledger_in_any_unit_and_format(self):
+        for name, write, keep, ticks in (("every digit", repr, float, 1), ("C", digits(6), float, 1), ("C#", digits(7), single, 60), ("32 bits", digits(9), single, 200)):
+            for unit in (1e-18, 1e-9, 1, 1e6):
+                with self.subTest(name, unit=unit):
+                    self.assertEqual(sw.balance(*self.store(unit, write, 0, ticks, keep)), [])
+                    self.assertNotIn("why", sw.balance(*self.store(unit, write, 1e-3, ticks, keep))[0])
+        self.assertIn("write every digit", sw.balance(*self.store(1, digits(6), 0, 200, single))[0]["why"], "six digits do not show 32 bits")
+        flows = dict(got=lambda r: r.uniform(1, 1.5), ate=lambda r: r.uniform(1, 1.5))
+        self.assertEqual(sw.balance(*self.store(1, digits(7), 0, 60, single, **flows)), [], "seven digits in every column, whatever its size, are how C# writes 32 bits")
+        self.assertTrue(sw.balance(*self.store(1800, lambda x: f"{x:.2f}", 5e-5, **flows)), "an account of 90,000.00 has seven digits too, but its flows have fewer")
+        rows = [{**r, **{k: repr(float(r[k]) * 1e-15) for k in ("food", "got", "ate")}} for r in Ledger.rows(self, [(7, 5)])]
+        self.assertEqual(sw.balance(rows, {**self.LED, "start": 1e-14}), [{"row": 7, "day": "7", "gap": 5e-15}])
+
+    def test_a_stock_of_millions_in_32_bits(self):
+        """150 million goes in steps of 16 there, and a hundred equal changes a day make that 1,600: few digits, though what comes and goes has many."""
+        for flow, write in ((float, repr), (float, digits(9)), (single, digits(7))):
+            for unit in (3e5, 3e6):
+                with self.subTest(write(1 / 3), unit=unit):
+                    self.assertEqual(sw.balance(*self.store(unit, write, 0, 100, single, flow)), [])
+                    self.assertTrue(sw.balance(*self.store(unit, write, 1e-3, 100, single, flow)))
+        full = [{"day": str(day), "food": "1000.0", "got": repr(12 + day / 7), "ate": repr(11.9 + day / 7)} for day in range(90)]
+        self.assertTrue(sw.balance(full, {**self.LED, "start": 1000}), "a tank that is always full shows few digits too, and spills 0.1 a day")
+        for name, purse in (("the cents are dropped", dict(unit=2000)), ("wages of 40/7 come as 5", dict(unit=200, got=lambda r: 1 / 35, ate=lambda r: 0))):
+            with self.subTest(name):
+                self.assertTrue(sw.balance(*self.store(keep=int, flow=float, **purse)), "whole numbers alone are no sign of 32 bits")
+
+    def test_two_units_of_the_last_digit_are_no_leak(self):
+        """Not even when they are missing only once: a row adds up four rounded numbers."""
+        for gap, leaks in ((.1, 0), (.2, 0), (.3, 1)):
+            food, rows, hazy = 50.0, [], {}
+            for day in range(60):
+                food += (.3 if day % 2 else -.3) - gap * (day == 30)
+                rows.append({"day": str(day), "food": f"{food:.1f}", "got": "1.3" if day % 2 else "1.0", "ate": "1.0" if day % 2 else "1.3"})
+            with self.subTest(gap):
+                self.assertEqual(len(sw.balance(rows, {**self.LED, "start": 50}, hazy)), leaks)
+                self.assertEqual("food" in hazy, not leaks)
+
+    def test_a_flow_that_comes_back(self):
+        """A third of a unit a day, written as 0.33, is wrong by as much every day. A tenth is right, and hides nothing."""
+        for name, write, got, ate, small in (("a third", lambda x: f"{x:.2f}", lambda r: 1 / 3, lambda r: r.uniform(0, .6), 1e-3),
+                                             ("tenths", repr, lambda r: r.randrange(5, 15) / 10, lambda r: 1.0, 1e-5)):
+            with self.subTest(name):
+                self.assertEqual(sw.balance(*self.store(1, write, 0, got=got, ate=ate)), [])
+                self.assertTrue(sw.balance(*self.store(1, write, small, got=got, ate=ate)))
+        rows, led = self.store()
+        rounded = [{**r, "got": f"{float(r['got']):.1f}"} for r in rows]  # one column of three: these might be exact tenths, so it fails and says what to do
+        self.assertIn("write every digit", sw.balance(rounded, led)[0]["why"])
+
+    def test_what_few_digits_hide_is_said(self):
+        body = ("w=open(sys.argv[4],'w') if len(sys.argv)>4 else None\nf=float(sys.argv[2])\nif w: w.write('t,f,a,b\\n')\nfor t in range(60):\n a,b=rng.uniform(.5,1.5),rng.uniform(.5,1.5)\n"
+                " f+=a-b-float(sys.argv[3])\n if w: w.write('%d,%.1f,%.1f,%.1f\\n' % (t,f,a,b))\nif w: w.close()\nprint(json.dumps({'x':f}))")
+        off = r"f is off by up to \d\.?\d* \(\d+(\.\d+)?% of the largest number in its ledger\)"
+        for start, lost, word, says in ((500, 0, 2, rf"^every total balances at every row \(.*\); {off}, which few digits or 32-bit numbers explain$"),
+                                        (9, 0, 1, rf"^cannot tell whether every total balances: {off}\. .* so would a small leak: write every digit"), (500, .5, 0, "^LEAK: seed 1: f is off by -0.")):
+            code, rep, out = self.go(body, "{seed} {start} {lost}", head=self.PLAIN, params={"start": start, "lost": lost}, steps="none", trace_args=["{trace}"],
+                                     ledgers=[{"stock": "f", "in": ["a"], "out": ["b"], "start": start}])
+            self.assertEqual((code, rep["verdict"]), (word == 0, sw.VERDICTS[word]), out)
+            self.assertRegex(rep["not_run"]["ledger"] if word == 1 else rep["checks"]["ledger"]["says"], says)
+
+    def test_the_ledger_command_says_it_too(self):
+        for unit, digits, lost, code, passed, note in ((1e-9, 17, 0, 0, True, None), (1, 6, 0, 0, True, "food is off by up to"), (1, 2, 0, 0, None, "so would a small leak"), (1e-9, 17, 1e-3, 1, False, None)):
+            rows, led = self.store(unit, lambda x: f"{x:.{digits}g}", lost)
+            with tempfile.TemporaryDirectory() as t:
+                trace = pathlib.Path(t, "t.csv")
+                trace.write_text("\n".join([",".join(rows[0]), *(",".join(r.values()) for r in rows)]))
+                got, out, err = cli("ledger", trace, "--stock", "food", "--in", "got", "--out", "ate", "--start", led["start"])
+            said = json.loads(out)
+            self.assertEqual((got, said["pass"], said["total_gap"] < 0), (code, passed, passed is False), out + err)
+            self.assertIn(note, said["note"]) if note else self.assertIsNone(said["note"])
+
+    def test_an_answer_too_small_to_tell_from_dust(self):
+        body, args, dust = "print(json.dumps({'x':float(sys.argv[3])*(1+(dt<1))*(1+rng.random()/9)}))", "{seed} {dt} {unit}", "too small to tell"
+        for unit, twice, word in (("1", "2", 0), ("1e-9", "2e-9", 0), ("1e-15", "2e-15", 1)):  # x doubles at a smaller step
+            code, rep, out = self.go(body, args, steps=Critic.DT, params={"unit": unit}, ledgers="none")
+            self.assertEqual((code, rep["verdict"], dust in out), (word == 0, sw.VERDICTS[word], word == 1), out)
+            out = self.go(body, args, ("sweep", "--set", f"unit={unit},{twice}"), params={"dt": 1})[2]
+            self.assertEqual((dust in out, "not separable" in out), (word == 1, word == 1), out)
+        for value, code in ((1.05e-15, 0), (3e-15, 1)):
+            self.assertEqual(self.go(body, args, params={"unit": 1e-15, "dt": 1}, known=[{"metric": "x", "value": value, "tol": .05, "source": "test"}])[0], code)
+
+
 class Comparing(unittest.TestCase):
     """What differs and what does not, on models of one line whose truth is known. `Model.run` is replaced, so no process starts."""
 
@@ -968,7 +1159,7 @@ class Comparing(unittest.TestCase):
 
     def test_a_whole_step_goes_to_sizes_that_divide_it(self):
         """No week ends on a step of 3 days, so there a weekly market is missed. That is no fault of a model that steps by the week."""
-        for start, tried in ((7, [7, 1]), (14, [14, 7, 2]), (30, [30, 15, 6]), (4, [4, 2, 1]), (2, [2, 1]), (1, None), (7.5, None)):
+        for start, tried in ((7, [7, 1]), (14, [14, 7, 2]), (30, [30, 15, 6]), (4, [4, 2, 1]), (2, [2, 1]), (1, None), (7.5, None), (2_000_003, None)):
             got, rep, out = self.go(lambda r, seed, now: {"x": (300 if start % now["dt"] == 0 else 100) + r.gauss(0, 5)}, steps=[{"param": "dt", "value": start, "whole": True}])
             self.assertEqual((got, rep and rep["checks"]["step"]["steps"][0]["tried"]), (0, tried) if tried else (2, {}), out)
 

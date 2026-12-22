@@ -93,3 +93,19 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261222-5, `test_a_whole_step_goes_to_sizes_that_divide_it`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-012 · 2026-12-22 · A limit has to know the unit and the digits of the numbers it judges
+- Trigger: a pump that hid 1% of each dose passed in moles and failed in nanomoles, and more than a fifth of the honest traces with few digits or in 32 bits were called leaks
+- Hypothesis: the tolerance had only met stocks between 1 and 1,000 with every digit, as our own templates write them
+- Rule: try a new limit on the same trace times 1e-9 and times 1e9, written with 6 digits, 7 digits and 2 decimals, and in 32 bits, with the flows in 32 and in 64. Count how often a whole check is wrong: it reads 30 traces, so an error in 1 of 100 traces fails 1 check in 4. For every new excuse, write first the faulty model that would hide behind it, such as a purse that drops its cents or a tank that is always full
+- Evidence: C-20261222-7, the tests in `Units`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-013 · 2026-12-22 · A child whose parent has ended can no longer be found from the parent
+- Trigger: at the time limit an endless model went on running, because the script that had started it was gone. Stopping `sw.py` left every model running
+- Hypothesis: the search went from parent to child, and no test had a launcher that leaves first
+- Rule: tie a run together before it begins, a job on Windows and a session elsewhere. Test with a launcher that waits, one that leaves, and with `sw.py` stopped while runs are going
+- Evidence: C-20261222-7, `test_endless_model_is_stopped_with_its_children`, `test_models_end_with_the_script`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22

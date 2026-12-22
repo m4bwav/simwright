@@ -4,6 +4,17 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261222-7 · 2026-12-22 · Unreleased: a balance in any unit and format, and nothing left running
+- because: findings 9 and 13 of the independent review; L-012, L-013
+- files: scripts/sw.py (`balance`, `precision`, `explained`, `dusty`, `cmd_ledger`, `erlang_c`, `sizes`, `cmd_sweep`, the table of rules), scripts/sw_model.py (`start`, `stop`, `tie`, `evaluate`), references/method.md (trust.json, Another language), tests
+- The balance check measures a gap by the numbers beside it. A pump that hides 1% of each dose now fails in moles as it does in nanomoles; it used to pass in moles, because everything below a millionth counted as rounding.
+- Few digits and 32-bit numbers are no leak. A trace written with `%.6g`, with two decimals or by a game that keeps its store in a `float` often failed. When they explain what is off, the check passes and says how much it is: "food is off by up to 0.6 (0.12% of the largest number in its ledger), which few digits or 32-bit numbers explain". Above 1% a leak could hide behind them, so the check says "cannot tell" and the verdict is CHECKS INCOMPLETE. Tried on 500 traces of each kind, format and size: of 135,600 honest ones the old check failed 22% and this one none, and of 145,800 with a leak the old one passed 21% and this one none. It cannot tell in 0.7% and 2.4% of them.
+- Two kinds of honest trace can still fail. One is a store in 32 bits that changes ten times or more between two rows and is written with 6 digits, which cannot show 32 bits. The other is a store in 32 bits between 100,000 and 17 million whose flows have more digits than it: 1 to 6 traces in 100. The report then says that few digits or 32-bit numbers could explain it, and what to do.
+- A result below 2e-11 gets the row `scale`: too small to tell from rounding dust. Print it in a smaller unit.
+- At the time limit a run ends with everything it started, also when the program that started the model has ended before. (Not on Linux and macOS if it left the model in a process group of its own, as `timeout 100 python model.py &` does.) When `sw.py` itself is stopped, its runs stop with it, and Ctrl+C ends at once. What a run leaves behind when it ends by itself, such as a build server, lives on.
+- Numbers that would fill the memory or never come to an end are refused: more than 100,000 seeds or settings of a sweep, more than 256 workers, a time limit of 0 or of more than a million seconds, `9 ** 9 ** 9` in a rule, a whole step that no number up to a million divides. `known queue_wait` works for up to a million servers; it used to stop at about 150, and took 2.5 servers for 2.
+- For the wiki: The-trust-file (`tol` is a share of the numbers, every digit, the limits), Reading-the-report (the note and "cannot tell" in the ledger row, the row `scale`), Commands (`ledger` prints `"pass": null` and a `note`; at most 100,000 settings in `sweep`).
+
 ### C-20261222-6 · 2026-12-22 · Unreleased: the script in two files
 - because: one file of 1,108 lines on two subjects, running a model and judging it
 - files: scripts/sw_model.py (new: `evaluate`, `alike`, `program`, `start`, `Model`), scripts/sw.py (`about`, `load_spec`), AGENTS.md (Layout), tests
