@@ -5,7 +5,7 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
 ### C-20261222-4 · 2026-12-22 · Unreleased: a worst case that only the big step makes, and a fault that only the middle step shows
-- because: a herd model passed with "worst 10% at or below 142.6" where a smaller step gives 197.6; L-009
+- because: a herd model passed with "worst 10% at or below 142.6" where a smaller step gives 197.6; L-009, L-010
 - files: scripts/sw.py (`differs`, `apart`, `summary`, `run_checks`), references/method.md (Expose a hidden step, trust.json, What counts as a difference), tests (`rates.py`)
 - The spread between runs is compared between steps and orders, like the mean: "most runs lie between 142.6 and 235.9, then between 197.6 and 198.2". It counts when it is no luck, changes by more than `tol` of itself and moves the worst or the best tenth by more than the tolerance. A common fault now fails: noise scaled by the step and not by its square root. With 30 seeds a halved spread is found in 7 of 10 checks and one that shrinks by 60% in 9. About 2 honest models in 100 fail, before it was between 1 and 2.
 - All three step sizes must agree. When only the middle one differs, the check fails and says so. A kiosk that asked `abs(t % 1) < dt / 2` missed half of its deliveries at the first and at the last size, so those two agreed.

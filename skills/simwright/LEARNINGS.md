@@ -77,3 +77,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261222-4, `test_a_spread_that_is_only_step_error`, `test_a_fault_that_only_the_middle_step_shows`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-010 · 2026-12-22 · Differences that are all equal look certain
+- Trigger: the new comparison of spreads failed honest models with six seeds. Three of six runs gave 100 and three gave 0, so every run lay 50 from the point half way, the differences did not vary, and nothing counted as luck
+- Hypothesis: with few runs and an outcome of two values, the estimate of luck can be zero by accident
+- Rule: try a new comparison with 6 seeds and a yes-or-no outcome before the usual cases (`tests/rates.py --seeds 6 tenth`), and look at each check whose verdict changed
+- Evidence: C-20261222-4, `test_a_spread_that_is_only_step_error`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
