@@ -37,3 +37,19 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261221-5, `test_null_may_mean_none_except_where_a_number_is_due`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-005 · 2026-12-22 · Output that stays the same is no proof of a fault
+- Trigger: a rule that failed every model whose results do not change with the acting order also failed two honest settlements: in one all people are alike, in the other nobody runs short
+- Hypothesis: "not wired in" and "cannot matter here" give the same output, and only the author can tell them apart
+- Rule: when a changed setting changes nothing, say "tested nothing" and let the author give the reason; fail only where the report's own numbers rest on that setting (step, seed)
+- Evidence: C-20261222-1, `test_an_order_that_changes_nothing`, `test_a_total_that_never_moves`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-006 · 2026-12-22 · A model that prints its settings back looks as if it used them
+- Trigger: a shop model that ignored its seed, its step and its number of mechanics passed every check, because its output repeated all three
+- Hypothesis: "did anything change" was asked of the whole output, and an echo always changes
+- Rule: before two outputs count as different, leave out numbers that only repeat the setting that was changed; try every new check on a model that prints its settings
+- Evidence: C-20261222-1, `test_a_setting_printed_back_is_no_output`, `test_a_seed_column_in_the_trace_is_no_luck`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
