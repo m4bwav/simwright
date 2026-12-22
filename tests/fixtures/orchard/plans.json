@@ -1,0 +1,5 @@
+{
+ "A": { "label": "spray when it gets bad", "ladybirds": 0, "sprayAbove": 12, "netGrowth": 1, "netArrive": 1, "quality": 0.9, "setup": 100, "perYear": 0, "cider": false },
+ "B": { "label": "release ladybirds", "ladybirds": 4, "sprayAbove": 0, "netGrowth": 1, "netArrive": 1, "quality": 1, "setup": 350, "perYear": 0, "cider": false },
+ "C": { "label": "nets and a cider deal", "ladybirds": 0, "sprayAbove": 0, "netGrowth": 0.3, "netArrive": 0.2, "quality": 1, "setup": 200, "perYear": 300, "cider": true }
+}
