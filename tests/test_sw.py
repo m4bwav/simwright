@@ -300,6 +300,16 @@ class Started(unittest.TestCase):
         self.assertNotIn("Traceback", err)
         return code, out + err, time.time() - began
 
+    def test_the_script_finds_its_other_half(self):
+        """Also where Python is told not to look beside a script (-I). Copied alone, it says so, and not with the exit code of a failed check."""
+        with tempfile.TemporaryDirectory() as t:
+            shutil.copy(SCRIPTS / "sw.py", t)
+            r, alone = (subprocess.run([sys.executable, "-I", str(folder / "sw.py"), "known"], cwd=t, capture_output=True, text=True, encoding="utf-8") for folder in (SCRIPTS, pathlib.Path(t)))
+        self.assertEqual((r.returncode, r.stderr), (0, ""))
+        self.assertIn("queue_wait", r.stdout)
+        self.assertEqual((alone.returncode, alone.stdout), (2, ""))
+        self.assertRegex(alone.stderr, "^sw.py: .*sw_model.py.*copy both")
+
     def test_program_beside_the_trust_file(self):
         ways = ["bin/model {seed}", "./bin/model {seed}", ["bin/model", "{seed}"]]
         if os.name == "nt":
@@ -919,6 +929,15 @@ class Comparing(unittest.TestCase):
                                    arms=["A", "B"], order=self.ORDER, params={"order": "shuffled"}, steps="no step")
             self.assertEqual(code, shift > 0, out)
             self.assertIn(says, out)
+
+    def test_an_option_that_joins_or_leaves_the_contest(self):
+        """At the smaller step B may meet the claim it missed, or A may miss the one it met. Either can be luck, but A no longer leads for sure."""
+        two = {"order": {"param": "order", "values": [1, 2]}, "params": {"order": 0}}
+        for seeds, b, fails, more in ((30, 150, {"A": (0, 0), "B": (6, 2)}, {}), (60, 90, {"A": (0, 7), "B": (0, 0)}, two)):  # so many runs break the claim, at the big step and below it
+            code, _, out = self.go(lambda r, seed, now: {"x": {"A": 100, "B": b}[now["arm"]] + r.gauss(0, 5), "ok": seed > fails[now["arm"]][now["dt"] < 1]},
+                                   arms=["A", "B"], holds="ok == 1", steps=self.DT, seeds=seeds, **more)
+            self.assertEqual(code, 0, out)
+            self.assertIn("Best: A, not separable from B (at dt 0.25)", out)
 
     def test_a_spread_that_is_only_step_error(self):
         """The mean hardly moves, but how bad it can get comes from the big step."""

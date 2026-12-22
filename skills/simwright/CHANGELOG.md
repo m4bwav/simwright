@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261222-6 · 2026-12-22 · Unreleased: the script in two files
+- because: one file of 1,108 lines on two subjects, running a model and judging it
+- files: scripts/sw_model.py (new: `evaluate`, `alike`, `program`, `start`, `Model`), scripts/sw.py (`about`, `load_spec`), AGENTS.md (Layout), tests
+- `sw_model.py` starts the model and works out rules over its numbers. `sw.py` is still the one command and judges. No verdict and no message changes: 73 trust files, about 2,000 odd values in a trust file and the error rates give the same before and after. To take the script into a project, copy both files; `sw.py` alone says so and ends with exit code 2. Little could be cut: the keys of a trust file and the text "mean ± interval" are now written once. Two branches that no test reached have one: an option that comes to meet its claim at a smaller step, and a leader that may lose it there.
+
 ### C-20261222-5 · 2026-12-22 · 0.2.0: whole steps that fit the calendar
 - because: a check of the change below, with new models; L-011
 - files: scripts/sw.py (`sizes`, `run_checks`), references/method.md (Expose a hidden step, trust.json), tests
