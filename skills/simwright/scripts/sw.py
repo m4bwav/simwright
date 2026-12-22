@@ -14,6 +14,7 @@ Exit codes: 0 all declared checks passed, 1 a check failed, 2 bad input or the m
 import argparse
 import ast
 import csv
+import functools
 import hashlib
 import itertools
 import json
@@ -36,6 +37,7 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 WORKERS = max(2, min(24, (os.cpu_count() or 4) - 2))
+DUST = 1e-12  # what adding up floating-point numbers leaves behind, as a share of their size
 CHECKS = ["repeat", "step", "ledger", "always", "extremes", "order", "known", "seeds"]
 WHY_SKIPPED = {
     "step": "no \"steps\": the result may depend on the step size",
@@ -45,11 +47,7 @@ WHY_SKIPPED = {
     "order": "no \"order\": acting in list order may favour the same agents",
     "known": "no \"known\": never compared with an analytic or published answer",
 }
-
-
 SKIPPABLE = {"steps": "step", "ledgers": "ledger", "always": "always", "extremes": "extremes", "order": "order", "known": "known"}
-
-
 # what each entry must have, and what else it may have
 SHAPES = {"steps": ("param value", "kind whole same_ok"), "ledgers": ("stock", "in out start tol tol_abs"), "extremes": ("set expect", "arms same_ok"),
           "order": ("param values", "same_ok"), "known": ("metric", "answer args value source arm set tol tol_abs")}
@@ -67,47 +65,53 @@ OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast
        ast.Mod: operator.mod, ast.Pow: operator.pow, ast.USub: operator.neg, ast.Not: operator.not_,
        ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
        ast.Eq: operator.eq, ast.NotEq: operator.ne}
+NEAR = {ast.LtE: True, ast.GtE: True, ast.Eq: True, ast.NotEq: False}  # what these say when only dust is between two numbers
+parse = functools.lru_cache(maxsize=None)(lambda text: ast.parse(text, mode="eval").body)
 
 
-def evaluate(text, names):
-    """Arithmetic and comparisons over names; nothing else is allowed."""
+def evaluate(text, names, size=0.0, rest=1.0):
+    """Arithmetic and comparisons over names; nothing else is allowed. >=, <=, == and != take two numbers for equal when only rounding
+    dust is between them, measured by the largest number the rule names, now or before (`size`). Beside a zero, numbers that never
+    were more than dust of the others (`rest`) are dust too: unmet >= 0, where unmet = need - eaten."""
     def go(n):
-        if isinstance(n, ast.Expression):
-            return go(n.body)
         if isinstance(n, ast.Constant) and isinstance(n.value, (int, float, bool)):
             return n.value
         if isinstance(n, ast.Name):
-            if n.id not in names:
-                raise Bad(f"'{n.id}' in \"{text}\" is not in the output; it has {sorted(names)}")
             return names[n.id]
         if isinstance(n, ast.BinOp) and type(n.op) in OPS:
             return OPS[type(n.op)](go(n.left), go(n.right))
         if isinstance(n, ast.UnaryOp) and type(n.op) in OPS:
             return OPS[type(n.op)](go(n.operand))
-        if isinstance(n, ast.BoolOp):
-            vals = [go(v) for v in n.values]
-            return all(vals) if isinstance(n.op, ast.And) else any(vals)
-        if isinstance(n, ast.Compare):
+        if isinstance(n, ast.BoolOp):  # the term that decides ends it, so one can guard the next: people == 0 or eaten / people <= 2
+            ends = isinstance(n.op, ast.Or)
+            return any(bool(go(v)) == ends for v in n.values) == ends
+        if isinstance(n, ast.Compare) and all(type(op) in OPS for op in n.ops):
             left = go(n.left)
             for op, right in zip(n.ops, n.comparators):
                 right = go(right)
-                if type(op) not in OPS or not OPS[type(op)](left, right):
+                near = math.isclose(left, right, rel_tol=DUST, abs_tol=DUST * (size if left and right or size > DUST * rest else rest))
+                if not (NEAR[type(op)] if near and type(op) in NEAR else OPS[type(op)](left, right)):
                     return False
                 left = right
             return True
         raise Bad(f"\"{text}\": only numbers, names, + - * / % ** and comparisons")
     try:
-        return go(ast.parse(text, mode="eval"))
+        tree = parse(text)
+        used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        for k in used - set(names):
+            raise Bad(f"'{k}' in \"{text}\" is not in the output; it has {sorted(names)}")
+        size = max([size, *(abs(names[k]) for k in used if math.isfinite(names[k]))])
+        return go(tree)
     except SyntaxError:
         raise Bad(f"cannot read the expression \"{text}\"")
-    except (ZeroDivisionError, OverflowError, ValueError) as e:
-        raise Bad(f"\"{text}\" cannot be worked out: {e}")
+    except (ZeroDivisionError, OverflowError, ValueError, TypeError) as e:
+        raise Bad(f"\"{text}\" cannot be worked out: {e}" + (". Put the case that avoids it first: people == 0 or eaten / people <= 2" if isinstance(e, ZeroDivisionError) else ""))
 
 
 def is_rule(text):
     """Does this read as a rule such as store >= 0, and not as a sentence?"""
     try:
-        return any(isinstance(n, ast.Compare) and type(n.ops[0]) in OPS for n in ast.walk(ast.parse(text, mode="eval")))
+        return any(isinstance(n, ast.Compare) and type(n.ops[0]) in OPS for n in ast.walk(parse(text)))
     except (SyntaxError, ValueError):
         return False
 
@@ -249,16 +253,23 @@ def start(parts, folder, limit):
     return p.returncode, out, err
 
 
-def declared(spec):
-    """The spec without the checks its author waived in words."""
-    return {k: v for k, v in spec.items() if not (k in SKIPPABLE and isinstance(v, str))}
+def stamps(folder):
+    """When the files near the trust file last changed, and the folders they are in."""
+    out = {}
+    for f in [folder, *folder.glob("*"), *folder.glob("*/*")]:
+        try:
+            out[f] = f.stat().st_mtime_ns, f.stat().st_size
+        except OSError:
+            pass
+    return out
 
 
 class Model:
     def __init__(self, spec, folder):
-        spec = declared(spec)
+        spec = {k: v for k, v in spec.items() if not (k in SKIPPABLE and isinstance(v, str))}  # without the checks waived in words
         self.spec, self.folder = spec, folder
         self.fixed = isinstance(spec.get("seeds"), str)  # no randomness, says the author: two runs must agree
+        self.workers = spec.get("workers", WORKERS)
         self.base = dict(spec.get("params", {}))
         self.asks = [spec["metric"]], [spec["holds"]] if spec.get("holds") else []
         self.nulls, self.settings, self.lock = Counter(), set(), threading.Lock()
@@ -266,7 +277,7 @@ class Model:
         for s in spec.get("steps") or []:
             if self.base.setdefault(s["param"], s["value"]) != s["value"]:
                 raise Bad(f"step '{s['param']}' is {s['value']} under \"steps\" but {self.base[s['param']]} under \"params\"; leave it out of params")
-        rules = names_in(" ".join(self.asks[1] + [e["expect"] for e in spec.get("extremes") or []]))
+        rules = names_in(" ".join([*self.asks[1], *(e["expect"] for e in spec.get("extremes") or []), *(spec.get("always") or [])]))
         for k in self.base:
             if f"{{{k}}}" not in f"{spec['run']} {spec.get('trace_args')}" and k not in rules and not k.startswith("_"):
                 raise Bad(f"'{k}' never reaches the model: \"run\" has no {{{k}}}")
@@ -309,7 +320,7 @@ class Model:
         except subprocess.TimeoutExpired:
             raise Bad(f"the model ran past {self.spec.get('timeout', 120)} s: {' '.join(parts)}")
         if code:
-            raise Bad(f"the model stopped with exit code {code}: {' '.join(parts)}\n{stderr[-600:]}")
+            raise Bad(f"the model stopped with exit code {code}: {' '.join(parts)}\n{stderr[-600:]}" + ("\nOther runs were going at the same time. If they share a file or a port, set \"workers\": 1" if self.workers > 1 and self.runs > 1 else ""))
         for line in reversed(stdout.splitlines()):
             if line.strip().startswith("{"):
                 try:
@@ -335,10 +346,24 @@ class Model:
                 return {**nums, **settings}
         raise Bad(f"no JSON line from: {' '.join(parts)}\n{stderr[-600:]}")
 
+    def alone(self, arm, seed, over=None):
+        """One run with no other beside it, for its time. Runs share the folder: if this one writes there, they must take turns."""
+        was, began = stamps(self.folder), time.time()
+        self.run(arm, seed, over=over)
+        took, now = time.time() - began, stamps(self.folder)
+        if now != was and "workers" not in self.spec:
+            self.run(arm, seed, over=over)  # the first run may only have filled a cache
+            last = stamps(self.folder)
+            if last != now:
+                self.workers = 1
+                wrote = sorted(str(f.relative_to(self.folder)) for f in last if last[f] != now.get(f) and f.is_file())
+                print(f"runs go one at a time, because the model writes {', '.join(wrote[:3]) or 'a file'} in its own folder; if they may share it, set \"workers\": {WORKERS}", file=sys.stderr, flush=True)
+        return took
+
     def many(self, arms, seeds, over=None, asks=None):
         use = seeds[:2] if self.fixed else seeds
         jobs = [(a, s) for a in arms for s in use]
-        with ThreadPoolExecutor(WORKERS) as ex:
+        with ThreadPoolExecutor(self.workers) as ex:
             got = list(ex.map(lambda j: self.run(j[0], j[1], over=over, asks=asks), jobs))
         out = {a: [g for (b, _), g in zip(jobs, got) if b == a] for a in arms}
         for a, rows in out.items():
@@ -389,7 +414,7 @@ def verdict(runs, spec, by=None):
     ties = []
     for a, v in scores.items():
         d = [x - y for x, y in zip(scores[top], v)]
-        if a != top and st.mean(d) <= half_width(d, pairs):
+        if a != top and (st.mean(d) <= half_width(d, pairs) or math.isclose(st.mean(scores[top]), st.mean(v), rel_tol=DUST, abs_tol=DUST)):
             ties.append(a)
     twins = {}  # options whose every run is the same as another's
     for a, b in itertools.combinations(runs, 2):
@@ -433,6 +458,8 @@ def balance(rows, led):
             e[first_col] = r[first_col]
         return {**e, "gap": round(gap, 6), **more}
     for i, r in enumerate(rows):
+        if not (r[led["stock"]] or "").strip():
+            raise Bad(f"trace row {i + 1} has nothing under '{led['stock']}'. Write the stock in every row; some tools leave a cell blank for NaN")
         try:
             x = {n: float(r[n] or 0) for n in names}
         except ValueError:
@@ -469,25 +496,35 @@ def rounding(rows, led):
 def read_csv(path):
     try:
         with open(path, newline="", encoding="utf-8-sig") as f:
-            rows = list(csv.DictReader(f))
+            head, *rows = [[c.strip() for c in r] for r in csv.reader(f, skipinitialspace=True) if r] or [[]]
     except (OSError, UnicodeDecodeError, csv.Error) as e:
         raise Bad(f"cannot read the trace: {e}")
     for i, r in enumerate(rows):
-        if None in r:
+        if len(r) > len(head):
             raise Bad(f"trace row {i + 1} has more values than the header has names. A decimal comma does that: write 1.5, not 1,5")
-    return rows
+    return [dict(itertools.zip_longest(head, r, fillvalue="")) for r in rows]
 
 
-def cells(row, rule, i):
-    """The numbers in a trace row, and whether those the rule names are finite. NaN and infinity are read as each language writes them."""
-    nums = {k: float(v) for k, v in row.items() if re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?|[-+]?(nan|inf|infinity)", v or "", re.I)}
-    named = [k for k in names_in(rule) if k in row]
-    if not named:
-        raise Bad(f"\"{rule}\" names no column of the trace; it has {list(row)}")
-    for k in named:
-        if k not in nums:
-            raise Bad(f"trace row {i + 1} has '{row[k]}' under '{k}', which is not a number")
-    return nums, all(math.isfinite(nums[k]) for k in named)
+def cells(row):
+    """The numbers in a trace row. NaN and infinity are read as each language writes them."""
+    return {k: float(v) for k, v in row.items() if re.fullmatch(r"[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?|[-+]?(nan|inf|infinity)", (v or "").strip(), re.I)}
+
+
+def breaks(rows, rule, settings):
+    """The first row that breaks a rule such as store >= 0, and the numbers behind it. A rule may name settings beside its columns.
+    Dust is measured by the largest number so far in its columns, or by up to 1 in the others: see `evaluate`."""
+    named, size, rest = set(names_in(rule)), 0.0, 0.0
+    for i, r in enumerate(rows):
+        x, columns = cells(r), named & set(r)
+        size = max([size, *(abs(v) for k, v in x.items() if k in named and math.isfinite(v))])
+        rest = max([rest, *(min(1.0, abs(v)) for k, v in x.items() if k not in named and k != list(r)[0] and math.isfinite(v))])
+        if not columns:
+            raise Bad(f"\"{rule}\" names no column of the trace; it has {list(r)}")
+        for k in columns - set(x):
+            raise Bad(f"trace row {i + 1} has '{r[k]}' under '{k}', which is not a number")
+        if not all(math.isfinite(x[k]) for k in columns) or not evaluate(rule, {**settings, **x}, size, rest):
+            return i, {k: v for k, v in sorted({**settings, **x}.items()) if k in named}
+    return None
 
 
 def differs(old, new, spec, means=True):
@@ -539,12 +576,10 @@ def run_checks(spec, folder):
         raise Bad(f"\"order\" needs another value than the one in \"params\", or there is nothing to compare; it is {json.dumps(spec['order'])[:120]}")
     traced = bool(spec.get("ledgers") or spec.get("always"))
     res = {}
-    began = time.time()
-    m.run(arms[0], seeds[0])
-    one = time.time() - began
+    one = m.alone(arms[0], seeds[0])
     varied = 1 + 2 * len(spec.get("steps") or []) + len(others) + traced
     total = len(arms) * (each * varied + 2) + sum(min(3, each) * len(e.get("arms", arms)) for e in spec.get("extremes") or []) + sum(each * (1 if "arm" in k else len(arms)) for k in spec.get("known") or [])
-    guess = total * one * (1.5 if spec.get("steps") else 1) / WORKERS
+    guess = total * one * (1.5 if spec.get("steps") else 1) / m.workers
     print(f"about {total} runs at {one:.2g} s each, roughly {guess:.0f} s" + ("; use --seeds 6 while drafting, or speed the model up" if guess > 60 else ""), file=sys.stderr, flush=True)
     base_runs = m.many(arms, seeds)
     base = verdict(base_runs, spec)
@@ -555,7 +590,7 @@ def run_checks(spec, folder):
 
     again = m.many(arms, seeds[:2])
     off = changes(base_runs, again)
-    res["repeat"] = {"pass": not off, "says": f"the same seed gives different results for {', '.join(off)}: look for an unseeded generator, set or dict order, or the clock" if off else "same seed, same result"}
+    res["repeat"] = {"pass": not off, "says": f"the same seed gives different results for {', '.join(off)}: look for an unseeded generator, set or dict order, the clock, or a file that runs at the same time share (\"workers\": 1)" if off else "same seed, same result"}
 
     settled = base
     if spec.get("steps"):
@@ -596,7 +631,7 @@ def run_checks(spec, folder):
         leaks, broken, lines, compared, moved, firsts = [], [], 0, Counter(), set(), {}
         with tempfile.TemporaryDirectory() as tmp:
             jobs = [(a, s, os.path.join(tmp, f"{i}.csv")) for i, (a, s) in enumerate((a, s) for a in arms for s in seeds[:each])]
-            with ThreadPoolExecutor(WORKERS) as ex:
+            with ThreadPoolExecutor(m.workers) as ex:
                 got = list(ex.map(lambda j: m.run(j[0], j[1], trace=j[2]), jobs))
             for (a, s, path), now in zip(jobs, got):
                 was = base_runs[a][s - first]
@@ -618,12 +653,11 @@ def run_checks(spec, folder):
                         bad[0]["why"] = "no more than the trace's rounding: write full precision, or set tol_abs on the ledger"
                     if bad:
                         leaks.append({"arm": a, "seed": s, "stock": led["stock"], "first": bad[0], "rows": len(bad), "total": round(sum(b["gap"] for b in bad), 4)})
+                given = {k: float(v) for k, v in {**m.base, "arm": a}.items() if isinstance(v, (int, float))}
                 for rule in spec.get("always", []):
-                    for j, r in enumerate(rows):
-                        nums, finite = cells(r, rule, j)
-                        if not finite or not evaluate(rule, nums):
-                            broken.append({"arm": a, "seed": s, "rule": rule, "row": j + 1, list(r)[0]: r[list(r)[0]]})
-                            break
+                    hit = breaks(rows, rule, given)
+                    if hit:
+                        broken.append({"arm": a, "seed": s, "rule": rule, "row": hit[0] + 1, "values": hit[1]})
         if not lines or any(not compared[x["stock"]] for x in spec.get("ledgers", [])):
             raise Bad(f"the traces hold nothing to compare ({lines} rows in {len(jobs)} runs): write one row a step, and give each ledger its \"start\"")
         still = "; ".join(f"{x['stock']} never moves in any run, so its balance was not tested" for x in spec.get("ledgers", []) if x["stock"] not in moved)
@@ -633,7 +667,7 @@ def run_checks(spec, folder):
             res["ledger"] = {"pass": not leaks, "says": f"every total balances at every row ({len(jobs)} runs traced, {lines} rows)" + "".join(f"; {x['stock']} row 1 not checked, no \"start\"" for x in spec["ledgers"] if "start" not in x) + (still and "; " + still) if not leaks else "LEAK: " + "; ".join(
                 f"{label(l['arm'])}seed {l['seed']}: {l['stock']} is off by {l['first']['gap']:+g} first at row {l['first']['row']} ({', '.join(f'{k} {v}' for k, v in l['first'].items() if k not in ('row', 'gap'))}), {l['rows']} row(s), {l['total']:+g} in all" for l in leaks[:6]), "leaks": leaks}
         if spec.get("always"):
-            res["always"] = {"pass": not broken, "says": "row rules hold" if not broken else "; ".join(f"{label(b['arm'])}\"{b['rule']}\" breaks at row {b['row']} (seed {b['seed']})" for b in broken[:6])}
+            res["always"] = {"pass": not broken, "says": "row rules hold" if not broken else "; ".join(f"{label(b['arm'])}\"{b['rule']}\" breaks at row {b['row']} (seed {b['seed']}): " + ", ".join(f"{k} {v:.6g}" for k, v in b["values"].items()) for b in broken[:6])}
 
     if spec.get("extremes"):
         fails, idle = [], []
@@ -666,7 +700,7 @@ def run_checks(spec, folder):
             for a, rows in m.many([k["arm"]] if "arm" in k else arms, seeds, k.get("set"), ([k["metric"]], [])).items():
                 v = [r[k["metric"]] for r in rows]
                 se = st.stdev(v) / math.sqrt(len(v)) if len(v) > 1 else 0
-                room = max(4 * se, k.get("tol", 0.01) * abs(want), k.get("tol_abs", 0))
+                room = max(4 * se, k.get("tol", 0.01) * abs(want), k.get("tol_abs", 0), DUST)
                 line = f"{label(a)}{k['metric']} {st.mean(v):.5g} against {want:.5g} ({k.get('answer', k.get('source', 'given'))}), allowed {room:.2g}"
                 noisy = bool(se and want and 4 * se > 0.25 * abs(want))
                 if noisy:
@@ -715,6 +749,7 @@ RULES = [  # keys, what their value must be, and that in words
     ("tol", share, "is a share below 1: 5% is 0.05"),
     ("tol_abs timeout", number, "is a number"),
     ("first_seed", lambda v: type(v) is int, "is a whole number"),
+    ("workers", lambda v: type(v) is int and v >= 1, "is a whole number, 1 or more: how many runs go at the same time"),
     ("seeds", lambda v: reason(v) or type(v) is int and v >= 1, "is a whole number, 1 or more, or the reason in words why the model has no randomness"),
     ("need", lambda v: number(v) and 0 < v <= 1, "is a number above 0 and at most 1: the share of the runs"),
     ("arms", lambda v: isinstance(v, list) and all(isinstance(x, str) or number(x) for x in v) and len(set(map(str, v))) == len(v), "is a list of names or numbers, each one different"),
@@ -746,7 +781,7 @@ def load_spec(path, seeds=None):
     if not isinstance(spec["run"], (str, list)) or not spec["run"]:
         raise Bad("\"run\" is a command, or a list of its words")
     known = {"question", "run", "metric", "better", "holds", "need", "arms", "params", "seeds", "first_seed", "steps", "tol", "tol_abs",
-             "trace_args", "ledgers", "always", "extremes", "order", "known", "assumptions", "files", "timeout"}
+             "trace_args", "ledgers", "always", "extremes", "order", "known", "assumptions", "files", "timeout", "workers"}
     if spec.get("better", "higher") not in ("higher", "lower"):
         raise Bad("\"better\" is \"higher\" or \"lower\"")
     odd = [k for k in spec if k not in known and not k.startswith("_")]
@@ -877,8 +912,9 @@ def cmd_sweep(a):
         print(f"option {arm} only; --arm picks another, --set arm=... compares them")
     n, first = 2 if m.fixed else spec.get("seeds", 30), spec.get("first_seed", 1)
     rows, idle, sign = [], True, -1 if spec.get("better") == "lower" else 1
-    for combo in itertools.product(*grid.values()):
-        over = dict(zip(grid, combo))
+    combos = [dict(zip(grid, c)) for c in itertools.product(*grid.values())]
+    m.alone(arm, first, combos[0])
+    for over in combos:
         runs = m.many([arm], range(first, first + n), over)[arm]
         rows.append((over, summary(runs, spec)))
         one = runs if len(rows) == 1 else one

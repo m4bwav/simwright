@@ -1,4 +1,4 @@
-import json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
+import contextlib, io, json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills" / "simwright" / "scripts"
@@ -8,9 +8,21 @@ import sw  # noqa: E402
 FIX = ROOT / "tests" / "fixtures"
 
 
-def cli(*args):
+def program(*args):
+    """sw.py as a user starts it."""
     r = subprocess.run([sys.executable, str(SCRIPTS / "sw.py"), *map(str, args)], capture_output=True, text=True, encoding="utf-8")
     return r.returncode, r.stdout, r.stderr
+
+
+def cli(*args):
+    """The same in this process, which saves starting Python each time."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = sw.main([*map(str, args)])
+        except SystemExit as e:  # argparse
+            code = e.code
+    return code, out.getvalue(), err.getvalue()
 
 
 class Known(unittest.TestCase):
@@ -65,11 +77,14 @@ class Templates(unittest.TestCase):
     def test_each_kind_passes_its_own_checks(self):
         for kind in ("agents", "flows", "events"):
             with self.subTest(kind), tempfile.TemporaryDirectory() as t:
-                self.assertEqual(cli("new", t, "--kind", kind)[0], 0)
-                code, out, err = cli("check", pathlib.Path(t) / "trust.json")
+                self.assertEqual(program("new", t, "--kind", kind)[0], 0)
+                code, out, err = program("check", pathlib.Path(t) / "trust.json")
                 self.assertEqual(code, 0, out + err)
                 self.assertIn("PASSED THE CHECKS LISTED", out)
-                self.assertEqual(cli("new", t, "--kind", kind)[0], 2, "must not overwrite")
+                self.assertEqual(program("new", t, "--kind", kind)[0], 2, "must not overwrite")
+        with tempfile.TemporaryDirectory() as t:
+            program("new", t, "--kind", "flows")
+            self.assertEqual(program("check", pathlib.Path(t) / "trust.json", "--seeds", "2")[0], 1, "a draft is no pass")
 
 
 class Planted(unittest.TestCase):
@@ -739,6 +754,96 @@ class Untested(unittest.TestCase):
         for verb in ("check",), ("sweep", "--set", "q=1"):
             for n in ("0", "-3"):
                 self.refused("1 or more", "print('{\"x\": 1}')", "{seed} 1 {q}", (*verb, "--seeds", n), params={"q": 1})
+
+
+class Honest(unittest.TestCase):
+    """Honest models that were failed or refused, each beside a faulty twin that must not get away."""
+
+    go, refused, PLAIN, ANY = Critic.go, Untested.refused, Untested.PLAIN, Untested.ANY
+    ROWS = [{"day": "1", "food": "150", "need": "3", "unmet": "0"}, {"day": "2", "food": "-1.3e-15", "need": "3", "unmet": "-4.4e-16"},
+            {"day": "3", "food": "7", "need": "3", "unmet": "0"}]
+
+    def test_rounding_dust_breaks_no_row_rule(self):
+        for rule in ("food >= 0", "0 <= food", "unmet >= 0", "food + need - need == food", "food <= 150", "day * 0.1 * 3 == day * 0.3"):
+            self.assertIsNone(sw.breaks(self.ROWS, rule, {}), rule)
+        for low in ("-0.01", "-1e-9"):
+            rows = [*self.ROWS, {"day": "4", "food": low, "need": "3", "unmet": low}]
+            for rule, name in (("food >= 0", "food"), ("unmet == 0", "unmet")):
+                self.assertEqual(sw.breaks(rows, rule, {}), (3, {name: float(low)}))
+        self.assertEqual(sw.breaks(self.ROWS, "food > 0", {})[0], 1, "above zero stays above zero")
+
+    def test_dust_is_measured_by_the_stock(self):
+        rows = [{"s": str(i), "mol": x, "made": "2e-13"} for i, x in enumerate(("3e-12", "1e-12", "-4e-13"))]
+        self.assertEqual(sw.breaks(rows, "mol >= 0", {})[0], 2)
+        late = [{"s": "1", "food": "-1e-9"}, {"s": "2", "food": "9e9"}]
+        self.assertEqual(sw.breaks(late, "food >= 0", {})[0], 0, "a number that comes later left no dust yet")
+        self.assertEqual(sw.breaks([{"s": "1", "x": "inf"}], "x >= 0", {})[0], 0)
+        beside = [{"s": str(i), "mol": x, "people": "50"} for i, x in enumerate(("3e-12", "1e-12", "-4e-13"))]
+        self.assertEqual(sw.breaks(beside, "mol >= 0", {})[0], 2, "a count beside it does not turn an amount into dust")
+        self.assertEqual(sw.breaks(beside, "mol <= 2e-12", {})[0], 0, "nor does it widen a limit")
+
+    def test_dust_in_a_claim(self):
+        for rule, want in (("low >= 0", True), ("low == 0", True), ("low != 0", False), ("low > 0", False), ("low < 0", True), ("made - used >= 0", True),
+                           ("made != used", False), ("peak <= 2e-12", False), ("peak <= 5e-13", False), ("peak <= cap", True), ("peak >= cap", False)):
+            self.assertIs(sw.evaluate(rule, {"low": -1.3e-15, "made": 3e6, "used": 3e6 + 4.7e-10, "peak": 2.9e-12, "cap": math.inf}), want, rule)
+
+    def test_dust_decides_no_claim_and_no_winner(self):
+        body = "a=sys.argv[2]; print(json.dumps({'x':(.1+.2+.3 if a=='A' else .3+.2+.1)+GAP*(a=='A'),'luck':rng.random()}))"
+        for gap, tie in (("0", True), ("1e-9", False)):
+            _, rep, out = self.go(body.replace("GAP", gap), "{seed} {arm}", head=self.PLAIN, arms=["A", "B"], holds="x <= 0.6")
+            self.assertEqual((len(rep["result"]["ties"]), rep["result"]["claim"]), (tie, {"A": tie, "B": True}), out)
+        for made, code in (("1e-17", 0), ("1e-3", 1)):
+            self.assertEqual(self.go("print(json.dumps({'x':%s,'luck':rng.random()}))" % made, "{seed}", head=self.PLAIN, known=[{"metric": "x", "value": 0}])[0], code)
+
+    def test_a_term_can_guard_the_next(self):
+        rule = "people == 0 or eaten / people <= 2"
+        for people, eaten, want in ((0, 0, True), (2, 4, True), (2, 5, False)):
+            self.assertIs(sw.evaluate(rule, {"people": people, "eaten": eaten}), want)
+        self.assertIs(sw.evaluate("people > 0 and eaten / people <= 2", {"people": 0, "eaten": 1}), False)
+        for bad in ("people == 0 or eaten / persons <= 2", "eaten / people <= 2", "eaten / people <= 2 or people == 0", "people is 0", "(0 - eaten) ** 0.5 >= 0"):
+            with self.assertRaises(sw.Bad, msg=bad):
+                sw.evaluate(bad, {"people": 0, "eaten": 1})
+
+    def test_a_blank_stock_is_refused(self):
+        led = {"stock": "food", "in": ["got"], "out": ["ate"], "start": 10}
+        rows = [{"day": "1", "food": "13", "got": "5", "ate": "2"}, {"day": "2", "food": "", "got": "", "ate": ""}, {"day": "3", "food": "13", "got": "", "ate": ""}]
+        with self.assertRaisesRegex(sw.Bad, "row 2 .*food"):
+            sw.balance(rows, led)
+        self.assertEqual(sw.balance([rows[0], rows[2]], led), [], "a blank flow is no flow")
+        self.assertEqual(sw.balance([rows[0], {**rows[2], "food": "14"}], led)[0]["gap"], 1)
+
+    def test_spaces_beside_the_commas(self):
+        with tempfile.TemporaryDirectory() as t:
+            trace = pathlib.Path(t, "t.csv")
+            trace.write_text("day , food, got\t, ate \n1, 13.0 , 5, 2\n2, 12, 0, 2\n")
+            rows = sw.read_csv(trace)
+            trace.write_text("day ,food ,got ,ate \n1 ,0.00004 ,0.00014 ,0.00010 \n2 ,0.00007 ,0.00014 ,0.00010 \n")
+            self.assertEqual(sw.balance(sw.read_csv(trace), {"stock": "food", "in": ["got"], "out": ["ate"], "start": 0}), [], "a last decimal may be off")
+        self.assertEqual([b["row"] for b in sw.balance(rows, {"stock": "food", "in": ["got"], "out": ["ate"], "start": 10})], [2])
+        self.assertEqual(sw.breaks(rows, "food > 12", {}), (1, {"food": 12}))
+
+    def test_a_row_rule_may_name_a_setting(self):
+        body = "v=rng.random()\nif len(sys.argv)>2: open(sys.argv[2],'w').write('t,f\\n1,%s\\n' % (9*v))\nprint(json.dumps({'x':v}))"
+        for cap, failed in ((9, []), (1, ["always"])):
+            _, rep, out = self.go(body, "{seed}", head=self.PLAIN, trace_args=["{trace}"], always=["f <= cap"], params={"cap": cap})
+            self.assertEqual(rep["failed"], failed, out)
+        self.assertRegex(rep["checks"]["always"]["says"], r"\(seed \d+\): cap 1, f \d\.\d+")
+        self.refused("names no column", body, "{seed}", head=self.PLAIN, trace_args=["{trace}"], always=["cap >= 0"], params={"cap": 9})
+
+    def test_a_model_that_writes_in_its_folder(self):
+        shared = "import time\nopen('in.txt','w').write(str(seed)); time.sleep(.02)\nn=int(open('in.txt').read() or -1)\nprint(json.dumps({'x':n*7%5+rng.random()/9}))"
+        code, rep, out = self.go(shared, "{seed}", head=self.PLAIN)
+        self.assertEqual((code, round(rep["result"]["arms"]["null"]["mean"], 1)), (0, 2.1), out)
+        self.assertIn("one at a time, because the model writes in.txt", out)
+        out = self.go(shared.replace("str(seed)", "sys.argv[2]").replace("n*7%5", "n"), "{seed} {q}", ("sweep", "--set", "q=1,2", "--seeds", "3"), self.PLAIN)[2]
+        self.assertIn("pick {'q': 2}", out)
+        self.assertIn("one at a time", out)
+
+    def test_what_one_run_leaves_for_the_next(self):
+        kept = "import pathlib\np=pathlib.Path('n.txt'); n=int(p.read_text() if p.exists() else 0)+1; p.write_text(str(n))\nprint(json.dumps({'x':n+rng.random()}))"
+        self.assertEqual(self.go(kept, "{seed}", head=self.PLAIN)[1]["failed"], ["repeat"])
+        cache = "import os\nos.path.exists('c') or open('c','w').write('made once')\n" + self.ANY
+        self.assertNotIn("one at a time", self.go(cache, "{seed}", head=self.PLAIN)[2])
 
 
 if __name__ == "__main__":

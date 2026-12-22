@@ -53,3 +53,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261222-1, `test_a_setting_printed_back_is_no_output`, `test_a_seed_column_in_the_trace_is_no_luck`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-007 · 2026-12-22 · Runs that share a folder mix their numbers, often without an error
+- Trigger: an honest model that writes its settings to a file with a fixed name gave a yield of 107.7 instead of 99.6; by chance the check failed, crashed or could have passed
+- Hypothesis: each run is a process of its own, but all of them start in the folder of the trust file
+- Rule: run the model once by itself and look at what it wrote there, before running many at once
+- Evidence: C-20261222-2, `test_a_model_that_writes_in_its_folder`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22

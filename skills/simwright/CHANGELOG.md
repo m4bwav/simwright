@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261222-2 · 2026-12-22 · Unreleased: honest models that were failed or refused
+- because: an independent review of the script; L-007
+- files: scripts/sw.py (`evaluate`, `breaks`, `balance`, `stamps`, `Model.alone`, `verdict`, `run_checks`), SKILL.md (The report), references/method.md (trust.json), tests
+- Rounding dust (1e-12 of the numbers added) no longer breaks `>=`, `<=` or `==`, makes a winner of two equal options, or fails a known answer of 0. Amounts in tiny units are measured by their own size, so a limit such as `mol <= 2e-12` stays sharp. Spaces beside the commas of a trace are ignored. In a rule, `and` and `or` stop at the term that decides, so `people == 0 or eaten / people <= 2` works. A row rule may name settings from `params`, and a rule that breaks is shown with its numbers. A blank stock cell is refused, where it used to count as 0. A model that writes a file in its own folder runs one at a time by itself; `workers` sets the number by hand.
+
 ### C-20261222-1 · 2026-12-22 · Unreleased: what was never tested no longer passes
 - because: an independent review of the script; L-005, L-006
 - files: scripts/sw.py (`Model`, `alike`, `unmoved`, `judged`, `run_checks`, `load_spec`, `clear`, `cmd_check`, `cmd_sweep`), references/method.md (trust.json), tests
