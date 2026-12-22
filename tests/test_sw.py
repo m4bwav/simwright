@@ -940,6 +940,8 @@ class Comparing(unittest.TestCase):
             got, rep, out = self.go(model, steps=self.DT, **more)
             self.assertEqual(got, code, name + out)
             self.assertRegex(rep["checks"]["step"]["says"], "UNRELIABLE.*: most runs lie between .* and .*, then between .* and " if code else "same conclusion", name)
+        rep = self.go(lambda r, seed, now: {"x": 100 * (now["dt"] == 1 and seed % 2)}, steps=self.DT, seeds=6)[1]
+        self.assertEqual(rep["failed"], ["seeds"])  # three of six runs give 100: seen from half way, all six would lie 50 away and nothing would be luck
 
     def test_a_fault_that_only_the_middle_step_shows(self):
         """abs(t % 1) < dt / 2 misses every second delivery at dt 0.1 and at 0.025, and three of four at 0.05."""

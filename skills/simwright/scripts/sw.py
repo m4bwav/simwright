@@ -596,8 +596,8 @@ def differs(old, new, spec, m=1):
 
 
 def apart(v):
-    """How far each run lies from the middle one."""
-    middle = st.median(v)
+    """How far each run lies from the middle one: a run, for half way between 0 and 100 every run would be 50 away and luck nothing."""
+    middle = st.median_low(v)
     return [abs(x - middle) for x in v]
 
 
