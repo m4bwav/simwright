@@ -30,7 +30,11 @@ from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # some set-ups keep Python from looking beside the script
-from sw_model import DUST, Bad, Model, alike, evaluate, is_rule, label, names_in  # noqa: E402
+try:
+    from sw_model import DUST, Bad, Model, alike, evaluate, is_rule, label, names_in
+except ModuleNotFoundError:
+    print("sw.py: sw_model.py is missing; it belongs beside this file, so copy both", file=sys.stderr)
+    sys.exit(2)
 
 LUCK = 0.01  # the chance that a whole check fails an honest model because its runs happened to differ: this for means, claims and leads, as much again for spreads
 CHECKS = ["repeat", "step", "ledger", "always", "extremes", "order", "known", "seeds"]

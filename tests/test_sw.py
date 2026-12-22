@@ -301,11 +301,14 @@ class Started(unittest.TestCase):
         return code, out + err, time.time() - began
 
     def test_the_script_finds_its_other_half(self):
-        """Also where Python is told not to look beside a script (-I)."""
+        """Also where Python is told not to look beside a script (-I). Copied alone, it says so, and not with the exit code of a failed check."""
         with tempfile.TemporaryDirectory() as t:
-            r = subprocess.run([sys.executable, "-I", str(SCRIPTS / "sw.py"), "known"], cwd=t, capture_output=True, text=True, encoding="utf-8")
+            shutil.copy(SCRIPTS / "sw.py", t)
+            r, alone = (subprocess.run([sys.executable, "-I", str(folder / "sw.py"), "known"], cwd=t, capture_output=True, text=True, encoding="utf-8") for folder in (SCRIPTS, pathlib.Path(t)))
         self.assertEqual((r.returncode, r.stderr), (0, ""))
         self.assertIn("queue_wait", r.stdout)
+        self.assertEqual((alone.returncode, alone.stdout), (2, ""))
+        self.assertRegex(alone.stderr, "^sw.py: .*sw_model.py.*copy both")
 
     def test_program_beside_the_trust_file(self):
         ways = ["bin/model {seed}", "./bin/model {seed}", ["bin/model", "{seed}"]]
