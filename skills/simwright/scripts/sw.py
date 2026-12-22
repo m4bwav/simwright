@@ -95,7 +95,9 @@ def known_value(name, args):
     if name not in KNOWN:
         raise Bad(f"no known answer '{name}'; there are {', '.join(KNOWN)}")
     try:
-        return KNOWN[name][0](**args)
+        value = KNOWN[name][0](**args)
+        int(value)  # what is no number, or without end, stops here: every result agrees with it
+        return value
     except TypeError:
         raise Bad(f"{name} takes {KNOWN[name][1]}")
     except (ZeroDivisionError, OverflowError, ValueError) as e:
@@ -283,9 +285,8 @@ def read_csv(path):
             head, *rows = [[c.strip() for c in r] for r in csv.reader(f, skipinitialspace=True) if r] or [[]]
     except (OSError, UnicodeDecodeError, csv.Error) as e:
         raise Bad(f"cannot read the trace: {e}")
-    for i, r in enumerate(rows):
-        if len(r) > len(head):
-            raise Bad(f"trace row {i + 1} has more values than the header has names. A decimal comma does that: write 1.5, not 1,5")
+    for i in [i for i, r in enumerate(rows) if len(r) > len(head)]:
+        raise Bad(f"trace row {i + 1} has more values than the header has names. A decimal comma does that: write 1.5, not 1,5")
     return [dict(itertools.zip_longest(head, r, fillvalue="")) for r in rows]
 
 
@@ -623,18 +624,16 @@ def load_spec(path, seeds=None):
     if not isinstance(spec, dict):
         raise Bad(f"{p.name} must hold one JSON object")
     spec = {k: v for k, v in spec.items() if v is not None}  # null is the same as leaving it out
-    for need in ("question", "run", "metric"):
-        if need not in spec:
-            raise Bad(f"{p.name} needs \"{need}\"")
+    for need in [k for k in ("question", "run", "metric") if k not in spec]:
+        raise Bad(f"{p.name} needs \"{need}\"")
     known = {"question", *" ".join(keys for keys, _, _ in RULES).split()}
     odd = [k for k in spec if k not in known and not k.startswith("_")]
     if odd:
         raise Bad(f"{p.name} has unknown keys {odd}; known keys are {sorted(known)}")
     if seeds is not None and not isinstance(spec.get("seeds"), str):
         spec["seeds"] = seeds
-    for key in SKIPPABLE:
-        if isinstance(spec.get(key), str) and not reason(spec[key]):
-            raise Bad(f"\"{key}\" is {json.dumps(spec[key])}: say in words why the check does not apply, or leave it out")
+    for key in [k for k in SKIPPABLE if isinstance(spec.get(k), str) and not reason(spec[k])]:
+        raise Bad(f"\"{key}\" is {json.dumps(spec[key])}: say in words why the check does not apply, or leave it out")
     for key, shape in SHAPES.items():
         v, (needs, may) = spec.get(key), map(str.split, shape)
         if not v or isinstance(v, str):
@@ -799,20 +798,27 @@ def cmd_sweep(a):
         idle = idle and alike(one, runs, [(rows[0][0][k], v) for k, v in over.items()], spec)
     need, meets = spec.get("need", 0.95), lambda s: s.get("holds", 1) >= need
     order = sorted((x for x in rows if meets(x[1])), key=lambda x: ((x[0][edge] if a.largest else -x[0][edge]) if edge else 0, sign * x[1]["mean"]), reverse=True)
-    pick, tried, ties, seeds = None, [], [], range(first + 100000, first + 100000 + 6 * n)
+    pick, tried, ties, looked, usual = None, [], [], len(order), min(need, 0.95)
+    more = lambda over, used: m.many([arm], range(first + 100000 + used, first + 100000 + used + 2 * n), over)[arm]  # on seeds this setting has not seen
+    # Some of many settings hold by luck, so the more there are, the more runs the pick has to hold in. Its first ones count, as every setting had them.
+    # Then a setting that misses `need` by more than `low`, 92% where 95% are needed with 30 seeds, wins 1 sweep in 20 at most.
+    low = need - 0.6 * math.sqrt(usual * (1 - usual) / n)
+    sure = lambda a, b: span((a["holds"] * n + b["holds"] * b["n"]) / (n + b["n"]), n + b["n"], 0.1 / len(rows))[0] >= low
     while order and not pick:  # five at a time; the winner is the best on fresh seeds, not the luckiest on the first ones
         few = [x for x in order if not edge or x[0][edge] == order[0][0][edge]][:5]
         order, got = [x for x in order if x not in few], {}
         for i, (over, s) in enumerate(few, len(tried)):
-            got[i] = m.many([arm], seeds[:2 * n], over)[arm]
+            got[i] = more(over, 0)
             tried.append({"set": over, "first": s, "fresh": summary(got[i], spec)})
         vals = {i: [sign * r[spec["metric"]] for r in got[i]] for i in got if meets(tried[i]["fresh"])}
         while vals and not pick:
             top = max(vals, key=lambda i: st.mean(vals[i]))
             ties = [tried[i]["set"] for i in vals if i != top and lead(vals[top], vals[i], 0.05 / len(vals) / (len(vals) - 1))[2] <= 0]
-            if tried[top]["fresh"].get("holds", 1) < 1:  # near its limit a claim often holds by luck: look again, on twice as many
-                tried[top]["fresh"] = summary(got[top] + m.many([arm], seeds[2 * n:], tried[top]["set"])[arm], spec)
-            pick = tried[top] if meets(tried[top]["fresh"]) else None
+            t = tried[top]
+            while "holds95" in t["fresh"] and meets(t["fresh"]) and not sure(t["first"], t["fresh"]):
+                got[top] += more(t["set"], t["fresh"]["n"])
+                t["fresh"] = summary(got[top], spec)
+            pick = t if meets(t["fresh"]) else None
             vals.pop(top)
     out = {"question": spec["question"], "grid": [{"set": o, **{k: s[k] for k in ("mean", "sd", "p10", "min", "holds") if k in s}} for o, s in rows],
            "pick": pick, "not_separable_from": ties, "tried_on_fresh_seeds": len(tried), "need": need if spec.get("holds") else None, "arm": None if "arm" in grid else arm, "runs": m.runs}
@@ -820,32 +826,27 @@ def cmd_sweep(a):
         pathlib.Path(a.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     for o, s in rows:
         print(f"{o}  {spec['metric']} {short(s['mean'])} (sd {short(s['sd'], 2)}, worst {short(s['max' if sign < 0 else 'min'])})" + (f"  holds {s['holds']:.0%}" if "holds" in s else ""))
-    small = dusty([s for _, s in rows], spec)
-    if small:
-        print(small)
-    if len(rows) > 1 and idle:
-        print("every setting gives exactly the same output, so none of them may be wired into the model")
-    if n > 1 and not m.fixed and not m.lucky:
-        print("every seed gives exactly the same output, so {seed} may not reach the generator")
+    notes = [dusty([s for _, s in rows], spec), "every setting gives exactly the same output, so none of them may be wired into the model" if len(rows) > 1 and idle else "",
+             "every seed gives exactly the same output, so {seed} may not reach the generator" if n > 1 and not m.fixed and not m.lucky else ""]
+    t = pick or max(tried or [{"set": o, "fresh": s} for o, s in rows], key=lambda x: x["fresh"].get("holds", 1))  # or what came nearest
+    f, was = t["fresh"], tried[0] if tried else None
+    held = f"holds {f['holds']:.1%} ({f['holds95'][0]:.0%} to {f['holds95'][1]:.0%})" if "holds95" in f else ""
     if pick:
-        f, t = pick["fresh"], tried[0]
-        if t is not pick:
-            print(f"{t['set']} looked best first" + (f" ({short(t['first']['mean'])}) but gave {short(t['fresh']['mean'])}" if meets(t["fresh"]) else f", but the claim held in only {t['fresh']['holds']:.1%} of the runs") + " on fresh seeds")
-        print(f"pick {pick['set']}: " + ("" if m.fixed else f"on {f['n']} fresh seeds ") + f"{spec['metric']} {about(f)}" +
-              (f", holds {f['holds']:.1%} ({f['holds95'][0]:.0%} to {f['holds95'][1]:.0%}), needs {need:.0%}" if "holds95" in f else ""))
-        if ties:
-            print(f"not separable from {', '.join(map(str, ties))} on these seeds")
-        if edge and pick["set"][edge] == (max if a.largest else min)(grid[edge]):
-            print(f"{edge}={pick['set'][edge]} is the {end} value tried, so the limit may lie beyond it")
-        return 0
-    print(f"no setting holds in {need:.0%} of runs" + (" once tried on fresh seeds" if tried else ""))
-    return 1
+        notes += [f"{was['set']} looked best first" + (f" ({short(was['first']['mean'])}) but gave {short(was['fresh']['mean'])}" if meets(was["fresh"]) else f", but the claim held in only {was['fresh']['holds']:.1%} of the runs") +
+                  f" on fresh seeds; {len(tried)} of {len(rows)} settings were tried on them" if was is not pick else "",
+                  f"pick {t['set']}: " + ("" if m.fixed else f"on {f['n']} fresh seeds ") + f"{spec['metric']} {about(f)}" + (f", {held}, needs {need:.0%}" if held else ""),
+                  f"not separable from {', '.join(map(str, ties))} on these seeds" if ties else "",
+                  f"{edge}={t['set'][edge]} is the {end} value tried, so the limit may lie beyond it" if edge and t["set"][edge] == (max if a.largest else min)(grid[edge]) else ""]
+    else:
+        notes += [f"no setting holds in {need:.0%} of runs" + (f": of {len(rows)} settings {looked} met the claim on the first {n} seeds, none of them on fresh ones" if tried else ""),
+                  f"{t['set']} came nearest: it {held}" + (", so more seeds may show that it is enough" if f["holds95"][1] >= need else "") if held and f["holds"] else ""]
+    print("\n".join(filter(None, notes)))
+    return 0 if pick else 1
 
 
 def cmd_known(a):
     if not a.name:
-        for k, (_, d) in KNOWN.items():
-            print(f"{k:14} {d}")
+        print("\n".join(f"{k:14} {d}" for k, (_, d) in KNOWN.items()))
         return 0
     try:
         args = {k: float(v) for k, v in (x.split("=") for x in a.args)}
