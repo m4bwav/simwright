@@ -778,6 +778,14 @@ class Honest(unittest.TestCase):
         late = [{"s": "1", "food": "-1e-9"}, {"s": "2", "food": "9e9"}]
         self.assertEqual(sw.breaks(late, "food >= 0", {})[0], 0, "a number that comes later left no dust yet")
         self.assertEqual(sw.breaks([{"s": "1", "x": "inf"}], "x >= 0", {})[0], 0)
+        beside = [{"s": str(i), "mol": x, "people": "50"} for i, x in enumerate(("3e-12", "1e-12", "-4e-13"))]
+        self.assertEqual(sw.breaks(beside, "mol >= 0", {})[0], 2, "a count beside it does not turn an amount into dust")
+        self.assertEqual(sw.breaks(beside, "mol <= 2e-12", {})[0], 0, "nor does it widen a limit")
+
+    def test_dust_in_a_claim(self):
+        for rule, want in (("low >= 0", True), ("low == 0", True), ("low != 0", False), ("low > 0", False), ("low < 0", True), ("made - used >= 0", True),
+                           ("made != used", False), ("peak <= 2e-12", False), ("peak <= 5e-13", False), ("peak <= cap", True), ("peak >= cap", False)):
+            self.assertIs(sw.evaluate(rule, {"low": -1.3e-15, "made": 3e6, "used": 3e6 + 4.7e-10, "peak": 2.9e-12, "cap": math.inf}), want, rule)
 
     def test_dust_decides_no_claim_and_no_winner(self):
         body = "a=sys.argv[2]; print(json.dumps({'x':(.1+.2+.3 if a=='A' else .3+.2+.1)+GAP*(a=='A'),'luck':rng.random()}))"
@@ -807,8 +815,10 @@ class Honest(unittest.TestCase):
     def test_spaces_beside_the_commas(self):
         with tempfile.TemporaryDirectory() as t:
             trace = pathlib.Path(t, "t.csv")
-            trace.write_text("day, food, got, ate\n1, 13.0 , 5, 2\n2, 12, 0, 2\n")
+            trace.write_text("day , food, got\t, ate \n1, 13.0 , 5, 2\n2, 12, 0, 2\n")
             rows = sw.read_csv(trace)
+            trace.write_text("day ,food ,got ,ate \n1 ,0.00004 ,0.00014 ,0.00010 \n2 ,0.00007 ,0.00014 ,0.00010 \n")
+            self.assertEqual(sw.balance(sw.read_csv(trace), {"stock": "food", "in": ["got"], "out": ["ate"], "start": 0}), [], "a last decimal may be off")
         self.assertEqual([b["row"] for b in sw.balance(rows, {"stock": "food", "in": ["got"], "out": ["ate"], "start": 10})], [2])
         self.assertEqual(sw.breaks(rows, "food > 12", {}), (1, {"food": 12}))
 

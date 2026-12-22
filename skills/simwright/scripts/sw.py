@@ -65,12 +65,14 @@ OPS = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul, ast
        ast.Mod: operator.mod, ast.Pow: operator.pow, ast.USub: operator.neg, ast.Not: operator.not_,
        ast.Lt: operator.lt, ast.LtE: operator.le, ast.Gt: operator.gt, ast.GtE: operator.ge,
        ast.Eq: operator.eq, ast.NotEq: operator.ne}
+NEAR = {ast.LtE: True, ast.GtE: True, ast.Eq: True, ast.NotEq: False}  # what these say when only dust is between two numbers
 parse = functools.lru_cache(maxsize=None)(lambda text: ast.parse(text, mode="eval").body)
 
 
-def evaluate(text, names, size=1.0):
-    """Arithmetic and comparisons over names; nothing else is allowed. For >=, <= and == two numbers are equal when only
-    rounding dust is between them, at their own size or at `size`."""
+def evaluate(text, names, size=0.0, rest=1.0):
+    """Arithmetic and comparisons over names; nothing else is allowed. >=, <=, == and != take two numbers for equal when only rounding
+    dust is between them, measured by the largest number the rule names, now or before (`size`). Beside a zero, numbers that never
+    were more than dust of the others (`rest`) are dust too: unmet >= 0, where unmet = need - eaten."""
     def go(n):
         if isinstance(n, ast.Constant) and isinstance(n.value, (int, float, bool)):
             return n.value
@@ -87,17 +89,18 @@ def evaluate(text, names, size=1.0):
             left = go(n.left)
             for op, right in zip(n.ops, n.comparators):
                 right = go(right)
-                even = type(op) in (ast.GtE, ast.LtE, ast.Eq) and math.isclose(left, right, rel_tol=DUST, abs_tol=DUST * size)
-                if not even and not OPS[type(op)](left, right):
+                near = math.isclose(left, right, rel_tol=DUST, abs_tol=DUST * (size if left and right or size > DUST * rest else rest))
+                if not (NEAR[type(op)] if near and type(op) in NEAR else OPS[type(op)](left, right)):
                     return False
                 left = right
             return True
         raise Bad(f"\"{text}\": only numbers, names, + - * / % ** and comparisons")
     try:
         tree = parse(text)
-        lost = [n.id for n in ast.walk(tree) if isinstance(n, ast.Name) and n.id not in names]
-        if lost:
-            raise Bad(f"'{lost[0]}' in \"{text}\" is not in the output; it has {sorted(names)}")
+        used = {n.id for n in ast.walk(tree) if isinstance(n, ast.Name)}
+        for k in used - set(names):
+            raise Bad(f"'{k}' in \"{text}\" is not in the output; it has {sorted(names)}")
+        size = max([size, *(abs(names[k]) for k in used if math.isfinite(names[k]))])
         return go(tree)
     except SyntaxError:
         raise Bad(f"cannot read the expression \"{text}\"")
@@ -493,13 +496,13 @@ def rounding(rows, led):
 def read_csv(path):
     try:
         with open(path, newline="", encoding="utf-8-sig") as f:
-            rows = list(csv.DictReader(f, skipinitialspace=True))
+            head, *rows = [[c.strip() for c in r] for r in csv.reader(f, skipinitialspace=True) if r] or [[]]
     except (OSError, UnicodeDecodeError, csv.Error) as e:
         raise Bad(f"cannot read the trace: {e}")
     for i, r in enumerate(rows):
-        if None in r:
+        if len(r) > len(head):
             raise Bad(f"trace row {i + 1} has more values than the header has names. A decimal comma does that: write 1.5, not 1,5")
-    return rows
+    return [dict(itertools.zip_longest(head, r, fillvalue="")) for r in rows]
 
 
 def cells(row):
@@ -509,16 +512,17 @@ def cells(row):
 
 def breaks(rows, rule, settings):
     """The first row that breaks a rule such as store >= 0, and the numbers behind it. A rule may name settings beside its columns.
-    Dust is measured by the largest number so far in its columns, and by up to 1 in the others: need - eaten may be all dust."""
-    named, size = set(names_in(rule)), 0.0
+    Dust is measured by the largest number so far in its columns, or by up to 1 in the others: see `evaluate`."""
+    named, size, rest = set(names_in(rule)), 0.0, 0.0
     for i, r in enumerate(rows):
         x, columns = cells(r), named & set(r)
-        size = max([size, *(abs(v) if k in named else min(1.0, abs(v)) for k, v in x.items() if math.isfinite(v) and (k in named or k != list(r)[0]))])
+        size = max([size, *(abs(v) for k, v in x.items() if k in named and math.isfinite(v))])
+        rest = max([rest, *(min(1.0, abs(v)) for k, v in x.items() if k not in named and k != list(r)[0] and math.isfinite(v))])
         if not columns:
             raise Bad(f"\"{rule}\" names no column of the trace; it has {list(r)}")
         for k in columns - set(x):
             raise Bad(f"trace row {i + 1} has '{r[k]}' under '{k}', which is not a number")
-        if not all(math.isfinite(x[k]) for k in columns) or not evaluate(rule, {**settings, **x}, size):
+        if not all(math.isfinite(x[k]) for k in columns) or not evaluate(rule, {**settings, **x}, size, rest):
             return i, {k: v for k, v in sorted({**settings, **x}.items()) if k in named}
     return None
 
