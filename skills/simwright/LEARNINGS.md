@@ -85,3 +85,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261222-4, `test_a_spread_that_is_only_step_error`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-011 · 2026-12-22 · A setting that the check picks itself must be one an honest model can run at
+- Trigger: a shop with a weekly market was refused, because the check tried steps of 3 days, on which no week ends; at 7 days and at 1 day its answer was the same
+- Hypothesis: the sizes came from arithmetic, half and rounded down, and nobody asked what the interval stands for
+- Rule: for each value the check chooses, try one honest model that cannot use it, before a difference there counts as a fault
+- Evidence: C-20261222-5, `test_a_whole_step_goes_to_sizes_that_divide_it`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22

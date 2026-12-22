@@ -621,9 +621,14 @@ def judged(fault, good, idle, tries):
     return {"pass": True, "says": good + "".join(f"; {name} changes nothing, says the model's author: {why}" for name, why in idle if why) + (dull and "; but " + dull)}
 
 
-def halve(value, times, kind):
-    v = value / 2 ** times if kind != "per" else value * 2 ** times
-    return int(v) if float(v).is_integer() else v
+def sizes(step):
+    """The step sizes to try: halved twice, or doubled when it counts steps. A whole number goes to numbers that divide it, because
+    what happens every 7 days is missed by steps of 3 days, whatever the model does."""
+    v, tried = step["value"], [step["value"]]
+    for k in (2, 4):
+        x = v * k if step.get("kind") == "per" else v / k if not step.get("whole") else next((d for d in range(int(tried[-1] // 2), 0, -1) if v % d == 0), 0)
+        tried += [int(x) if float(x).is_integer() else x] * bool(x)
+    return tried
 
 
 def run_checks(spec, folder):
@@ -659,7 +664,7 @@ def run_checks(spec, folder):
         share, size, wide = hidden
         if not (single and wide):
             return "" if share < 0.0501 else f"a change in a mean below {short(size, 2) if share >= 1 else format(share, '.0%')} would not show" if size < math.inf else "even a doubled mean would not show", True
-        more = 1.3 * n * (share / 5 / max(spec.get("tol", 0.05), spec.get("tol_abs", 0) * share / size)) ** 2 if n > 1 else 20
+        more = 1.3 * n * (share / 5 / max(spec.get("tol", 0.05), spec.get("tol_abs", 0) * share / size, DUST)) ** 2 if n > 1 else 20
         more = f"Use more seeds, about {math.ceil(more / 10) * 10}, or set" if more < 1000 else "Set"
         return f"runs differ so much that {spec['metric']} could be {short(size, 2)} ({share:.0%}) off {where} without a sign of it. {more} \"tol_abs\" to the change that matters", None
 
@@ -668,17 +673,12 @@ def run_checks(spec, folder):
         parts, ok, sure, notes, blur = [], True, False, [], (0, 0, False)
         for s in spec["steps"]:
             levels, idle, felt = [(s["value"], base)], True, set()
-            for k in (1, 2):
-                v = halve(s["value"], k, s.get("kind"))
-                if s.get("whole"):
-                    v = max(1, math.floor(v))
-                if v == levels[-1][0]:
-                    break
+            for v in sizes(s)[1:]:
                 levels.append((v, verdict(m.many(arms, seeds, {s["param"]: v}), spec, base["judged_by"])))
                 idle &= normal(levels[-1][1]["_rows"], {s["param"]: v}, step=True)
                 felt.update(changes(base_runs, levels[-1][1]["_rows"]))
             if len(levels) < 2:
-                raise Bad(f"step '{s['param']}' = {s['value']} cannot be halved as a whole number")
+                raise Bad(f"step '{s['param']}' = {s['value']} has no smaller whole number that divides it")
             last = levels[-1][1]
             turned, moved, maybe, near, hidden = differs(base, last, spec, looks)
             why, still = turned + moved + maybe, any(differs(levels[-2][1], last, spec, looks)[:3])

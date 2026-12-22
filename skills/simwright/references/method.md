@@ -19,7 +19,7 @@ A part updated every N days by a formula is an Euler step of N days. To make it 
 - Chance: `p` per N days becomes `1 - (1 - p) ** (dt / N)`.
 - Share lost: `x *= (1 - share) ** (dt / N)`.
 - Random weather: draw it per day or year, never per step, or a smaller step changes the weather as well.
-- A daily event: count steps. `t % 1 == 0` with `t += dt` misses days, and other ones at each step size.
+- A daily event: count steps. `t % 1 == 0` with `t += dt` misses days, sometimes nearly all at every step size. Print how many there were and test that under `known`.
 - Sub-step counts (`STEPS_PER_DAY = 24`): add `"kind": "per"` to the entry so the check doubles the number. Whole-number settings: add `"whole": true`.
 
 A step is only a real event, not an approximation, when the thing happens at that moment: a monthly boat, a yearly tax. Say so in the assumptions and leave it alone. When you cannot tell which it is, report the answer both ways and ask.
@@ -33,7 +33,7 @@ A smaller step should settle: the report shows three sizes. If the smallest stil
 | `question`, `run`, `metric` | needed. `run` holds `{seed}` and any `{name}` from `params`, `steps` or `arm`; the metric is a number the model prints |
 | `better`, `holds`, `need` | `higher` or `lower`; an expression that must be true at the end of a run; the share of runs that must meet it (0.95). The metric ranks the options that meet it; when none does, how often it holds. A rule names at least one printed number and may name `params` |
 | `arms` | the options compared, passed as `{arm}`; seeds are matched between them |
-| `steps` | `[{"param": "dt", "value": 1.0}]`, halved twice (a whole number rounds down: 7, 3, 1); leave the setting out of `params` |
+| `steps` | `[{"param": "dt", "value": 1.0}]`, halved twice (whole numbers go to divisors: 14, 7, 2); leave the setting out of `params` |
 | `trace_args`, `ledgers` | `["--trace", "{trace}"]`; each ledger has `stock`, `in`, `out`, `start` (the value before the first row; without it row 1 is not checked), optional `tol` (relative, 1e-6) and `tol_abs`. If options start with different stocks, leave `start` out and write the starting state as the first row. Every seed is traced. Write the trace in full precision, since rounded columns look like a leak, and the stock in every row |
 | `always`, `extremes`, `order`, `known` | row rules such as `food <= capacity`, over the trace's columns and `params` (rounding dust, 1e-12, breaks none); `{"set": {...}, "expect": "..."}`; `{"param": "order", "values": [...]}`; `{"metric", "answer", "args", "set"}` or a `value` with its `source`, tested on every option unless `"arm"` names one |
 | `same_ok` | in a step, an extreme or the order: why it may change nothing |
@@ -55,7 +55,7 @@ Runs are compared seed by seed: means, leads, claims and the spread. A change co
 
 `run` starts in the folder of `trust.json`, and its program is looked for there before the PATH: `node model.mjs --seed {seed}`, `bin/model.exe --seed {seed}`, `dotnet run model.cs -- --seed {seed}`. A script needs its interpreter in front. Tested: JavaScript, C#, Perl, PowerShell.
 
-- Build a compiled model first and name the built file: 159 runs took 14 s through `dotnet run` and 3 s with the built file.
+- Build a compiled model first and name the built file: 159 runs took 3 s, not 14 s.
 - JSON has no NaN, so JavaScript prints `null`. The check stops when a number it needs is null: the metric and the names in `holds`, or in the runs of an `extremes` or `known` case only what that case tests. Any other null may mean "none", such as the day of the first death when nobody died, and the report counts it.
 - Trace numbers need a decimal point. In C# format them with `CultureInfo.InvariantCulture`.
 - `Math.random()` takes no seed. Put a seeded generator in the copy.
@@ -71,7 +71,7 @@ Who acts first and whether changes are immediate; ties (`>` or `>=`); what a dea
 
 ## Games
 
-Advance the economy in fixed ticks, never by frame time, or the result depends on the frame rate. A headless build that prints a JSON line per run can be checked too.
+Advance the economy in fixed ticks, never by frame time, or the result depends on the frame rate. A headless build can print the JSON line.
 
 ## Which settings matter most
 

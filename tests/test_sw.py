@@ -723,13 +723,6 @@ class Untested(unittest.TestCase):
         with self.assertRaises(sw.Bad):
             sw.balance([{"t": "1", "f": "5"}], led)
 
-    def test_an_odd_whole_step(self):
-        body = "print(json.dumps({'x':100+rng.random()+dt/1000}))"
-        for start, tried in ((7, [7, 3, 1]), (4, [4, 2, 1]), (2, [2, 1])):
-            rep = self.go(body, steps=[{"param": "dt", "value": start, "whole": True}])[1]
-            self.assertEqual((rep["failed"], rep["checks"]["step"]["steps"][0]["tried"]), ([], tried))
-        self.refused("cannot be halved", body, steps=[{"param": "dt", "value": 1, "whole": True}])
-
     def test_a_refused_run_leaves_no_old_verdict(self):
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t)
@@ -898,7 +891,7 @@ class Comparing(unittest.TestCase):
             self.assertRegex(out, r"\| dt 0.25 \| \d+(\.\d+)? ± \d+(\.\d+)?, holds %d%% \|" % round((30 - fails) / .3))
 
     def test_noise_that_hides_a_change(self):
-        for mean, more, code, step in ((100, {}, 0, "cannot tell"), (170, {}, 1, "**FAIL**"), (100, {"tol_abs": 60}, 0, "pass"), (100, {"seeds": 400}, 0, "pass")):
+        for mean, more, code, step in ((100, {}, 0, "cannot tell"), (170, {}, 1, "**FAIL**"), (100, {"tol": 0}, 0, "cannot tell"), (100, {"tol_abs": 60}, 0, "pass"), (100, {"seeds": 400}, 0, "pass")):
             got, rep, out = self.go(lambda r, seed, now: {"x": r.gauss(100 if now["dt"] == 1 else mean, 60)}, steps=self.DT, **more)
             self.assertEqual(got, code, out)
             self.assertIn(f"| step | {step} |", out)
@@ -953,6 +946,12 @@ class Comparing(unittest.TestCase):
         got, _, out = self.go(lambda r, seed, now: {"x": (120 if (now["arm"] == "A") == (now["dt"] != .5) else 100) + r.gauss(0, 5)}, arms=["A", "B"], steps=self.DT)
         self.assertEqual(got, 1, out)
         self.assertIn("at 0.5 only: best goes from A to B", out)
+
+    def test_a_whole_step_goes_to_sizes_that_divide_it(self):
+        """No week ends on a step of 3 days, so there a weekly market is missed. That is no fault of a model that steps by the week."""
+        for start, tried in ((7, [7, 1]), (14, [14, 7, 2]), (30, [30, 15, 6]), (4, [4, 2, 1]), (2, [2, 1]), (1, None), (7.5, None)):
+            got, rep, out = self.go(lambda r, seed, now: {"x": (300 if start % now["dt"] == 0 else 100) + r.gauss(0, 5)}, steps=[{"param": "dt", "value": start, "whole": True}])
+            self.assertEqual((got, rep and rep["checks"]["step"]["steps"][0]["tried"]), (0, tried) if tried else (2, {}), out)
 
     def test_how_often_a_check_is_wrong(self):
         """`python tests/rates.py` measures every case with more runs."""

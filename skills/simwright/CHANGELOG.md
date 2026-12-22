@@ -4,6 +4,11 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261222-5 · 2026-12-22 · Unreleased: whole steps that fit the calendar
+- because: a check of the change below, with new models; L-011
+- files: scripts/sw.py (`sizes`, `run_checks`), references/method.md (Expose a hidden step, trust.json), tests
+- A step with `"whole": true` is tried at sizes that divide it: 7 and 1, or 14, 7 and 2. It used to be rounded down, to 3 days for a week. No week ends on such a step, so an honest model with a weekly market failed. `"tol": 0` with a noisy result gives a verdict; it used to stop with a Python error. New advice: count the daily events and test the number. A model that paid 1 of 60 wages passed the step check, because it missed as many at every step size.
+
 ### C-20261222-4 · 2026-12-22 · Unreleased: a worst case that only the big step makes, and a fault that only the middle step shows
 - because: a herd model passed with "worst 10% at or below 142.6" where a smaller step gives 197.6; L-009, L-010
 - files: scripts/sw.py (`differs`, `apart`, `summary`, `run_checks`), references/method.md (Expose a hidden step, trust.json, What counts as a difference), tests (`rates.py`)
@@ -28,7 +33,7 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 ### C-20261222-1 · 2026-12-22 · Unreleased: what was never tested no longer passes
 - because: an independent review of the script; L-005, L-006
 - files: scripts/sw.py (`Model`, `alike`, `unmoved`, `judged`, `run_checks`, `load_spec`, `clear`, `cmd_check`, `cmd_sweep`), references/method.md (trust.json), tests
-- Refused with a reason: a metric or rule that names no printed number, a setting or option that `run` never passes on, and traces with nothing to compare. So are half-filled entries and a tolerance of 1 or more (5% is 0.05). A step or a seed that changes no output fails, and so does a model that gives another answer when it writes its trace. An extreme, an acting order or a set of options that changes nothing is listed as not run, like totals that never move: CHECKS INCOMPLETE. `known` is tested on every option, a whole step may be odd (7, 3, 1), and a refused run removes the old report. A model without randomness says so in words under `seeds`. A step printed in another unit (minutes for hours) is no output either, and a step or seeds check that passes although the metric never changed says so. `run` may be a list that holds numbers.
+- Refused with a reason: a metric or rule that names no printed number, a setting or option that `run` never passes on, and traces with nothing to compare. So are half-filled entries and a tolerance of 1 or more (5% is 0.05). A step or a seed that changes no output fails, and so does a model that gives another answer when it writes its trace. An extreme, an acting order or a set of options that changes nothing is listed as not run, like totals that never move: CHECKS INCOMPLETE. `known` is tested on every option, a whole step may be odd, and a refused run removes the old report. A model without randomness says so in words under `seeds`. A step printed in another unit (minutes for hours) is no output either, and a step or seeds check that passes although the metric never changed says so. `run` may be a list that holds numbers.
 
 ### C-20261221-5 · 2026-12-21 · Unreleased: the smallest setting that is enough, options in a sweep, and a null that means "none"
 - because: L-004
