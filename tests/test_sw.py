@@ -1,4 +1,4 @@
-import json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
+import contextlib, io, json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills" / "simwright" / "scripts"
@@ -8,9 +8,21 @@ import sw  # noqa: E402
 FIX = ROOT / "tests" / "fixtures"
 
 
-def cli(*args):
+def program(*args):
+    """sw.py as a user starts it."""
     r = subprocess.run([sys.executable, str(SCRIPTS / "sw.py"), *map(str, args)], capture_output=True, text=True, encoding="utf-8")
     return r.returncode, r.stdout, r.stderr
+
+
+def cli(*args):
+    """The same in this process, which saves starting Python each time."""
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            code = sw.main([*map(str, args)])
+        except SystemExit as e:  # argparse
+            code = e.code
+    return code, out.getvalue(), err.getvalue()
 
 
 class Known(unittest.TestCase):
@@ -65,11 +77,14 @@ class Templates(unittest.TestCase):
     def test_each_kind_passes_its_own_checks(self):
         for kind in ("agents", "flows", "events"):
             with self.subTest(kind), tempfile.TemporaryDirectory() as t:
-                self.assertEqual(cli("new", t, "--kind", kind)[0], 0)
-                code, out, err = cli("check", pathlib.Path(t) / "trust.json")
+                self.assertEqual(program("new", t, "--kind", kind)[0], 0)
+                code, out, err = program("check", pathlib.Path(t) / "trust.json")
                 self.assertEqual(code, 0, out + err)
                 self.assertIn("PASSED THE CHECKS LISTED", out)
-                self.assertEqual(cli("new", t, "--kind", kind)[0], 2, "must not overwrite")
+                self.assertEqual(program("new", t, "--kind", kind)[0], 2, "must not overwrite")
+        with tempfile.TemporaryDirectory() as t:
+            program("new", t, "--kind", "flows")
+            self.assertEqual(program("check", pathlib.Path(t) / "trust.json", "--seeds", "2")[0], 1, "a draft is no pass")
 
 
 class Planted(unittest.TestCase):
