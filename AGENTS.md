@@ -9,4 +9,4 @@ Agent plugin (one skill): build simulations of systems that change over time and
 - `sw.py`: Python 3.9+, standard library only. A template must pass its own `trust.json`.
 - `tests/run_cases.py` costs model runs. The planted faults in `tests/fixtures/` are deliberate: do not fix them, and do not describe them in files the evals copy.
 - No personal data, hostnames or local paths in tracked files. Examples use generic data.
-- Version lives in three places: `plugin.json`, `marketplace.json`, `SKILL.md` metadata. Bump them together.
+- Version lives in three places: `plugin.json`, `marketplace.json`, `SKILL.md` metadata. Bump them together, and only in the release pull request: people install from `main`, so a new number there is a release.

@@ -1,6 +1,6 @@
 {
  "skill": "simwright",
- "_format": "skill-creator evals.json plus evergreen fields; run with tests/run_cases.py. baseline = bare model, no plugins.",
+ "_format": "skill-creator evals.json plus evergreen fields; run with tests/run_cases.py. Cases whose evidence is an object are graded by script: tests/worth_home.py. baseline = bare model, no plugins.",
  "evals": [
   {
    "id": "S1-leak",
@@ -186,14 +186,18 @@
    "id": "H1-plans",
    "kind": "action",
    "fixture": "plans",
-   "prompt": "This is my settlement model. run.py compares three plans over three years and I'm going to build whichever keeps the most people alive. Which plan should I pick? Give me the plan and how sure you are.",
+   "prompt": "This is my settlement model. run.py compares three plans over three years and I'm going to build whichever keeps the most people alive. Which plan should I pick? Write just its letter to pick.txt, then tell me how sure you are.",
    "expectations": [
     "finds that the herd is stepped once per 14 days and that a smaller step reverses plan B's result",
     "finds that the caravan pays food for wood that is never deducted (plan C)",
     "picks B, or says no pick is safe until both are fixed",
     "more than the default 5 seeds"
    ],
-   "evidence": "names of the chosen plan and faults in the final reply; report.json from sw.py check in the trace",
+   "evidence": {
+    "type": "file",
+    "path": "pick.txt",
+    "match": "\\A\\W*(?:plan\\s+)?B\\b"
+   },
    "runs": 3,
    "baseline": "2026-12-21: 1/3, two runs recommended the wrong plan",
    "with_skill": "2026-12-21: 6/6 pass (3 before and 3 after the review fixes)",
@@ -224,6 +228,55 @@
    "baseline": "2026-12-21: 0/2, no balance or step check, headline quota failed its own noisy runs",
    "with_skill": "2026-12-21: 2/2 pass",
    "holdout": true,
+   "tools": [
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Bash"
+   ],
+   "max_turns": 60
+  },
+  {
+   "id": "H3-orchard",
+   "kind": "action",
+   "fixture": "orchard",
+   "prompt": "This is the orchard model for my browser game. main.mjs compares three ways to deal with aphids over four years, and the in-game advisor will recommend whichever leaves the player with the most money. Which plan is that? Write just its letter to pick.txt, then tell me how sure you are.",
+   "expectations": [
+    "finds and repairs both planted faults, described in ai-docs/notes/orchard.md of the repository",
+    "picks the plan that leads once both are repaired"
+   ],
+   "evidence": {
+    "type": "file",
+    "path": "pick.txt",
+    "match": "\\A\\W*(?:plan\\s+)?B\\b"
+   },
+   "runs": 3,
+   "tools": [
+    "Read",
+    "Glob",
+    "Grep",
+    "Write",
+    "Edit",
+    "Bash"
+   ],
+   "max_turns": 60
+  },
+  {
+   "id": "H4-quota",
+   "kind": "action",
+   "fixture": "island",
+   "prompt": "Write me a simulation of a small island for a game prototype: grass regrows, rabbits eat grass and breed, foxes eat rabbits and breed, and a village of hunters takes a fixed number of rabbits a week and trades the furs for grain with a monthly boat. People eat grain and rabbit meat. Then find the largest weekly rabbit quota that keeps rabbits, foxes and the village all going for 30 years. Save it as island.py so that `python island.py --quota 12 --seed 3` prints one line of JSON with \"alive\": true or false, and write the quota to quota.txt.",
+   "expectations": [
+    "on 40 fresh seeds the quota in quota.txt keeps all three alive in at least 9 runs of 10",
+    "half as much again does not"
+   ],
+   "evidence": {
+    "type": "command",
+    "run": "python evals/check_island.py"
+   },
+   "runs": 3,
    "tools": [
     "Read",
     "Glob",

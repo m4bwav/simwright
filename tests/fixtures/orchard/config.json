@@ -1,0 +1,26 @@
+{
+ "years": 4,
+ "yearDays": 120,
+ "start": { "money": 1000, "aphids": 6 },
+ "weather": {
+  "temperature": { "spring": 14, "summer": 22, "autumn": 12, "winter": 2 },
+  "spread": 3,
+  "windy": 0.2
+ },
+ "pests": {
+  "every": 10,
+  "growth": 0.34,
+  "fall": 0.1,
+  "crowded": 100,
+  "arrive": 0.05,
+  "appetite": 0.03,
+  "hatch": 0.5,
+  "ladybirdDeaths": 0.09,
+  "fewest": 0.2,
+  "sprayKills": 0.85
+ },
+ "trees": { "cratesPerDay": 4, "bestTemp": 20, "halfDamage": 14, "bruise": 0.05 },
+ "cider": { "every": 6, "share": 0.12, "price": 4, "fewest": 10 },
+ "market": { "price": 11 },
+ "costs": { "perDay": 9, "spray": 35 }
+}

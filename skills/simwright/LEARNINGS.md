@@ -29,3 +29,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261221-3, `test_rounded_trace_is_not_a_slow_leak`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
+
+### L-004 · 2026-12-21 · An honest model was refused because a null meant "none"
+- Trigger: a model printed null for the day of the first death in runs without a death, and one `known` case on that value stopped the whole check; the fix for `known` left `extremes` with the same fault
+- Hypothesis: the list of values that must be numbers was built once for all runs, not for the runs that test them
+- Rule: demand a value only in the runs that test it, and when the rule of one check changes, try the same input on the other checks
+- Evidence: C-20261221-5, `test_null_may_mean_none_except_where_a_number_is_due`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21

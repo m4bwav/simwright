@@ -10,7 +10,7 @@ metadata:
 
 A simulation that runs is not evidence. Most wrong ones look plausible, so the answer you give rests on a check that ran, and its report says which checks did not.
 
-`SW` means `python "<this folder>/scripts/sw.py"` (`python3` on macOS and Linux). Python 3.9+, standard library only. The model can be in any language: it only has to print a JSON line of numbers.
+`SW` means `python "<this folder>/scripts/sw.py"` (`python3` on macOS and Linux). Python 3.9+, standard library only. The model can be in any language: it only has to print a JSON line of numbers ([references/method.md](references/method.md), "Another language").
 
 ## Step 0: freshness
 
@@ -31,7 +31,7 @@ Read [evergreen.json](evergreen.json). If `contradiction` is set or today is on 
 
 1. **Halve every interval before you accept a result, and before you reject one.** A herd that dies with nobody hunting it, a stock that hits zero in a few updates or a value that zigzags is a step fault until a smaller step shows the same. Never write "that part is unreliable, but the option loses anyway": fix the step and rank the options again.
 2. **Totals balance at every step, checked by the script.** Comparing only the start and the end misses leaks that cancel. A good explanation is not a balance.
-3. **The headline is the number that holds over seeds.** For "the largest quota" or "the best setting", `SW sweep trust.json --set quota=10,15,20 --largest quota` picks on some seeds and confirms on fresh ones. Do not lead with a run that has the randomness switched off.
+3. **The headline is the number that holds over seeds.** For "the largest quota" or "the best setting", `SW sweep trust.json --set quota=10,15,20 --largest quota` picks on some seeds and confirms on fresh ones (`--smallest` for the least that is enough, `--set arm=A,B` to compare the options). Do not lead with a run that has the randomness switched off.
 4. **Say what was not checked.** Quote the report's verdict, the checks not run and the assumptions that could change the answer. Never say "validated": it passed these checks for this question.
 
 ## The report

@@ -1,4 +1,4 @@
-import json, math, pathlib, random, subprocess, sys, tempfile, unittest
+import json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills" / "simwright" / "scripts"
@@ -259,7 +259,153 @@ class Critic(unittest.TestCase):
             self.assertNotIn("Traceback", err)
 
 
+class Started(unittest.TestCase):
+    """The model is any program, named the way its author would name it."""
+
+    def folder(self, t, body):
+        """A model that is started through a program of its own: a .cmd on Windows, a script with a #! line elsewhere."""
+        t = pathlib.Path(t) / "my model"
+        (t / "bin").mkdir(parents=True)
+        (t / "bin" / "m.py").write_text(body)
+        if os.name == "nt":
+            (t / "bin" / "model.cmd").write_text(f'@"{sys.executable}" "%~dp0m.py" %*\n')
+        else:
+            (t / "bin" / "model").write_text(f'#!/bin/sh\n"{sys.executable}" "$(dirname "$0")/m.py" "$@"\n')
+            (t / "bin" / "model").chmod(0o755)
+        return t
+
+    def check(self, t, run, **spec):
+        (t / "trust.json").write_text(json.dumps({"question": "q", "run": run, "metric": "x", "seeds": 20, **spec}))
+        began = time.time()
+        code, out, err = cli("check", t / "trust.json")
+        self.assertNotIn("Traceback", err)
+        return code, out + err, time.time() - began
+
+    def test_program_beside_the_trust_file(self):
+        ways = ["bin/model {seed}", "./bin/model {seed}", ["bin/model", "{seed}"]]
+        if os.name == "nt":
+            ways += ["bin\\model {seed}", "bin\\model.cmd {seed}", ".\\bin\\model.cmd {seed}", "bin/model.cmd {seed}", ["bin\\model.cmd", "{seed}"]]
+        with tempfile.TemporaryDirectory() as t:
+            t = self.folder(t, "import sys, random\nprint('{\"x\": %f}' % random.Random(sys.argv[1]).random())")
+            exact = t / "bin" / ("model.cmd" if os.name == "nt" else "model")
+            for run in ways + [f'"{exact}" {{seed}}', f'"{exact.as_posix()}" {{seed}}']:
+                with self.subTest(run):
+                    code, out, _ = self.check(t, run)
+                    self.assertEqual(code, 0, out)
+
+    def test_what_cannot_start_is_exit_2(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = self.folder(t, "")
+            for run in ("bin/m.py {seed}", "nothere {seed}", "bin/nothere {seed}", "'open {seed}"):
+                with self.subTest(run):
+                    code, out, _ = self.check(t, run)
+                    self.assertEqual(code, 2, out)
+                    self.assertIn("cannot", out)
+
+    def test_endless_model_is_stopped_with_its_children(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = self.folder(t, "import pathlib, time\np = pathlib.Path(__file__).with_name('beat')\nwhile True:\n    p.write_text(str(time.time()))\n    time.sleep(.05)")
+            code, out, took = self.check(t, "bin/model {seed}", timeout=2)
+            self.assertEqual(code, 2, out)
+            self.assertIn("ran past 2 s", out)
+            self.assertLess(took, 20)
+            time.sleep(.5)
+            last = (t / "bin" / "beat").read_text()
+            time.sleep(.5)
+            self.assertEqual((t / "bin" / "beat").read_text(), last, "the model is still running")
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class JavaScript(unittest.TestCase):
+    """The flows template written in JavaScript, under the template's own checks."""
+
+    def check(self, fault=None, **over):
+        spec = json.loads((ROOT / "skills/simwright/templates/flows/trust.json").read_text(encoding="utf-8"))
+        spec.update(run=spec["run"].replace("python model.py", "node model.mjs") + (f" --fault {fault}" if fault else ""), files=["model.mjs"], **over)
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            shutil.copy(FIX / "js" / "model.mjs", t)
+            (t / "trust.json").write_text(json.dumps(spec))
+            code, out, err = cli("check", t / "trust.json")
+            rep = json.loads((t / "report.json").read_text(encoding="utf-8")) if code != 2 else {}
+        self.assertNotIn("Traceback", err)
+        return code, rep, out + err
+
+    def test_passes_the_checks_the_python_one_passes(self):
+        code, rep, out = self.check()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(set(rep["not_run"]), {"order"})
+        self.assertIn("model.mjs", rep["files"])
+
+    def test_same_numbers_as_python_without_noise(self):
+        got = []
+        for run in ([shutil.which("node"), str(FIX / "js" / "model.mjs")], [sys.executable, str(ROOT / "skills/simwright/templates/flows/model.py")]):
+            got.append(json.loads(subprocess.run([*run, "--noise", "0"], capture_output=True, text=True).stdout)["fish"])
+        self.assertAlmostEqual(*got, places=4)
+
+    def test_faults_are_found(self):
+        for fault, failed in (("leak", "ledger"), ("unseeded", "repeat")):
+            with self.subTest(fault):
+                code, rep, out = self.check(fault)
+                self.assertEqual(code, 1, out)
+                self.assertIn(failed, rep["failed"])
+
+    def test_nan_and_infinity_in_a_trace_break_the_row_rule(self):
+        for fault in ("nan", "infinity"):
+            with self.subTest(fault):
+                code, rep, out = self.check(fault, ledgers="only the row rules here")
+                self.assertEqual((code, rep.get("failed")), (1, ["always"]), out)
+                self.assertIn("breaks at row 7", rep["checks"]["always"]["says"])
+
+    def test_nan_printed_as_null(self):
+        code, _, out = self.check("null")
+        self.assertEqual(code, 2)
+        self.assertIn("null", out)
+        code, _, out = self.check("nullstore")
+        self.assertEqual(code, 0, out)
+        self.assertIn("Printed as null", out)
+
+    def test_decimal_comma_is_named(self):
+        code, _, out = self.check("comma")
+        self.assertEqual(code, 2)
+        self.assertIn("decimal comma", out)
+
+
+class Shape(unittest.TestCase):
+    """A trust file of the wrong shape is exit 2 with the reason, never a crash that looks like a failed check."""
+
+    def test_refused_with_a_reason(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / "m.py").write_text("print('{\"x\": 1}')")
+            for bad, word in (({"steps": {"param": "dt", "value": 1}}, "steps"), ({"steps": [{"param": "dt"}]}, "value"), ({"ledgers": ["food"]}, "stock"),
+                              ({"extremes": [{"set": {}}]}, "expect"), ({"arms": "A"}, "arms"), ({"always": "store >= 0"}, "list of rules"), ({"run": []}, "run"),
+                              ({"seeds": "many"}, "whole number"), ({"seeds": 0}, "1 or more"), ({"tol": "5%"}, "number"), ({"params": ["x"]}, "object")):
+                with self.subTest(bad):
+                    (t / "trust.json").write_text(json.dumps({"question": "q", "run": "python m.py {seed}", "metric": "x", **bad}))
+                    code, out, err = cli("check", t / "trust.json")
+                    self.assertEqual(code, 2, out + err)
+                    self.assertIn(word, err)
+                    self.assertNotIn("Traceback", err)
+
+    def test_a_reason_is_not_a_rule(self):
+        for text in ("a step is a day", "nothing is negative", "no stock", "rows hold text -> no rule"):
+            self.assertFalse(sw.is_rule(text), text)
+        for text in ("store >= 0", "food == 1", "a > 0 and b < 3"):
+            self.assertTrue(sw.is_rule(text), text)
+
+
 class Sweep(unittest.TestCase):
+    def test_every_template_can_be_swept(self):
+        for kind, grid in (("agents", None), ("flows", "harvest=0.2,0.3"), ("events", "arrive=0.3,0.5")):
+            with self.subTest(kind), tempfile.TemporaryDirectory() as t:
+                self.assertEqual(cli("new", t, "--kind", kind)[0], 0)
+                spec = json.loads((pathlib.Path(t) / "trust.json").read_text(encoding="utf-8"))
+                grid = grid or "{}={}".format(*next(iter(spec["params"].items())))
+                code, out, err = cli("sweep", pathlib.Path(t) / "trust.json", "--set", grid, "--seeds", "5")
+                self.assertEqual(code, 0, out + err)
+                self.assertIn("pick {", out)
+
     def test_largest_that_holds_on_fresh_seeds(self):
         with tempfile.TemporaryDirectory() as t:
             (pathlib.Path(t) / "m.py").write_text("import sys,random,json\nq,s=float(sys.argv[1]),sys.argv[2]\nprint(json.dumps({'left':100-q+random.Random(s).gauss(0,5)}))")
@@ -268,6 +414,92 @@ class Sweep(unittest.TestCase):
             self.assertEqual(code, 0, err)
             self.assertIn("pick {'q': 80}", out)
             self.assertEqual(cli("sweep", pathlib.Path(t) / "trust.json", "--set", "q=100,110", "--largest", "q")[0], 1)
+
+    def feed(self, t, **spec):
+        """A herd that lives on what is in store: `arm` or `store` units, `seeds` animals."""
+        (pathlib.Path(t) / "m.py").write_text(
+            "import sys,random,json\nstore,herd,s=float(sys.argv[1]),int(sys.argv[2]),sys.argv[3]\n"
+            "days=store/herd+random.Random(s).gauss(0,.2)\n"
+            "print(json.dumps({'days':days,'died_on':None if days>=14 else days}))")
+        full = dict(question="q", run="python m.py {store} {seeds} {seed}", metric="days", holds="days >= 14", params={"store": 200, "seeds": 10}, **spec)
+        (pathlib.Path(t) / "trust.json").write_text(json.dumps(full))
+        return pathlib.Path(t) / "trust.json"
+
+    def test_smallest_that_holds_on_fresh_seeds(self):
+        with tempfile.TemporaryDirectory() as t:
+            spec = self.feed(t)
+            code, out, err = cli("sweep", spec, "--set", "store=100,130,150,200", "--smallest", "store")
+            self.assertEqual(code, 0, err)
+            self.assertIn("pick {'store': 150}", out)
+            self.assertEqual(cli("sweep", spec, "--set", "store=100,130", "--smallest", "store")[0], 1)
+            code, _, err = cli("sweep", spec, "--set", "store=100,130", "--smallest", "seeds")
+            self.assertEqual(code, 2)
+            self.assertIn("--smallest needs", err)
+
+    def test_the_options_themselves_can_be_swept(self):
+        with tempfile.TemporaryDirectory() as t:
+            spec = self.feed(t)
+            full = json.loads(spec.read_text())
+            full.update(run="python m.py {arm} {seeds} {seed}", arms=["150", "200"], params={"seeds": 10})
+            spec.write_text(json.dumps(full))
+            code, out, err = cli("sweep", spec, "--set", "arm=100,150,200", "--smallest", "arm")
+            self.assertEqual(code, 0, err)
+            self.assertIn("pick {'arm': 150}", out)
+
+    def test_a_setting_may_share_a_name_with_the_tool(self):
+        with tempfile.TemporaryDirectory() as t:
+            code, out, err = cli("check", self.feed(t, extremes=[{"set": {"seeds": 100}, "expect": "days < 3"}], steps="no step", ledgers="no store kept"))
+            self.assertEqual(code, 0, out + err)
+            code, out, err = cli("sweep", self.feed(t), "--set", "seeds=10,20,40", "--largest", "seeds")
+            self.assertEqual(code, 0, err)
+            self.assertIn("pick {'seeds': 10}", out)
+            code, _, err = cli("sweep", self.feed(t), "--set", "seed=1,2")
+            self.assertEqual(code, 2)
+            self.assertIn("filled in for each run", err)
+            self.assertNotIn("Traceback", err)
+
+    def test_null_may_mean_none_except_where_a_number_is_due(self):
+        known = [{"metric": "died_on", "value": 5, "tol": 0.05, "set": {"store": 50}}]
+        with tempfile.TemporaryDirectory() as t:
+            code, out, err = cli("check", self.feed(t, known=known, steps="no step", ledgers="no store kept"))
+            self.assertEqual(code, 0, out + err)
+            self.assertIn("Printed as null", out)
+            known[0]["set"] = {"store": 200}
+            code, out, err = cli("check", self.feed(t, known=known, steps="no step", ledgers="no store kept"))
+            self.assertEqual(code, 2)
+            self.assertIn("printed null for ['died_on']", err)
+            for store, want in ((50, 0), (5000, 2)):  # an extreme case needs its number in its own runs only
+                extremes = [{"set": {"store": store}, "expect": "died_on < 14"}]
+                code, out, err = cli("check", self.feed(t, extremes=extremes, steps="no step", ledgers="no store kept"))
+                self.assertEqual(code, want, out + err)
+            self.assertIn("m.py 5000", err)
+            spec = self.feed(t, extremes=[{"set": {"store": 5000}, "expect": "days > 400"}], steps="no step", ledgers="no store kept")
+            full = json.loads(spec.read_text())
+            full.update(metric="died_on", params={"store": 50, "seeds": 10}, known=[{"metric": "days", "value": 500, "tol": 0.05, "set": {"store": 5000}}])
+            del full["holds"]
+            spec.write_text(json.dumps(full))
+            code, out, err = cli("check", spec)  # nobody dies in the rich cases, and neither asks for the day of a death
+            self.assertEqual(code, 0, out + err)
+
+    def options(self, t):
+        """Two options that always meet the claim."""
+        (pathlib.Path(t) / "m.py").write_text("print('{\"x\": 1}')")
+        full = dict(question="q", run="python m.py {arm} {q} {seed}", metric="x", holds="x == 1", arms=["large", "small"], params={"q": 1})
+        (pathlib.Path(t) / "trust.json").write_text(json.dumps(full))
+        return pathlib.Path(t) / "trust.json"
+
+    def test_the_largest_of_two_words_is_refused(self):
+        with tempfile.TemporaryDirectory() as t:
+            for edge in ("--largest", "--smallest"):
+                code, out, err = cli("sweep", self.options(t), "--set", "arm=large,small", edge, "arm")
+                self.assertEqual(code, 2, out)
+                self.assertIn("'large' is not", err)
+
+    def test_sweep_says_which_option_it_ran(self):
+        with tempfile.TemporaryDirectory() as t:
+            self.assertIn("option large only", cli("sweep", self.options(t), "--set", "q=1,2")[1])
+            self.assertIn("option small only", cli("sweep", self.options(t), "--set", "q=1,2", "--arm", "small")[1])
+            self.assertNotIn("only", cli("sweep", self.options(t), "--set", "arm=large,small")[1])
 
 
 if __name__ == "__main__":
