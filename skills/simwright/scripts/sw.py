@@ -116,11 +116,26 @@ def names_in(rule):
     return re.findall(r"[A-Za-z_]\w*", rule or "")
 
 
-def alike(x, y, changed, spec, rule="", but=()):
+def alike(x, y, changed, spec, rule="", but=(), step=False):
     """Do two lists of runs give the same output? Many models print their settings back, so a number that goes from a setting's
-    old value to its new one (the pairs in `changed`) does not count, unless the metric or a rule asks for it."""
+    old value to its new one (the pairs in `changed`) does not count, unless the metric or a rule asks for it. Nor does a `step`
+    in another unit: minutes for hours, or steps a day."""
     asked = {spec["metric"], *names_in(spec.get("holds")), *names_in(rule)}
-    return all(p.get(k) == q.get(k) or k in but or k not in asked and (p.get(k), q.get(k)) in changed for p, q in zip(x, y) for k in {*p, *q})
+
+    def echo(p, q):
+        return (p, q) in changed or step and p and q and any(math.isclose(p * a, q * b, rel_tol=0.01) for old, new in changed for a, b in ((new, old), (old, new)))
+    return all(p.get(k) == q.get(k) or k in but or k not in asked and echo(p.get(k), q.get(k)) for p, q in zip(x, y) for k in {*p, *q})
+
+
+def changes(x, y):
+    """The numbers in which the runs y differ from the runs x."""
+    return sorted({k for a in y for p, q in zip(x[a], y[a]) for k in {*p, *q} if p.get(k) != q.get(k)})
+
+
+def unmoved(names, what, spec):
+    """A note for a check that passes although no number the answer rests on ever changed."""
+    asked = {spec["metric"], *names_in(spec.get("holds"))}
+    return "" if asked & set(names) else f"; {spec['metric']} is the same {what}" + (f" (what changes: {', '.join(names)})" if names else "")
 
 
 # ---------- known answers ----------
@@ -278,7 +293,7 @@ class Model:
                 raise Bad(f"{{{m.group(1)}}} in \"run\" has no value; add it to \"params\"")
             used.add(m.group(1))
             return str(vals[m.group(1)])
-        parts = [re.sub(r"\{(\w+)\}", fill, p) for p in parts]
+        parts = [re.sub(r"\{(\w+)\}", fill, str(p)) for p in parts]
         for name in over:
             if name not in used:
                 raise Bad(f"'{name}' is varied but \"run\" has no {{{name}}}, so it would change nothing")
@@ -534,19 +549,19 @@ def run_checks(spec, folder):
     base_runs = m.many(arms, seeds)
     base = verdict(base_runs, spec)
 
-    def normal(runs, now, rule=""):
+    def normal(runs, now, rule="", step=False):
         """Is this the output of the normal run again, although the settings changed to `now`?"""
-        return all(a in base_runs and alike(base_runs[a], rows, [(m.base.get(k), v) for k, v in now.items()], spec, rule, m.settings) for a, rows in runs.items())
+        return all(a in base_runs and alike(base_runs[a], rows, [(m.base.get(k), v) for k, v in now.items()], spec, rule, m.settings, step) for a, rows in runs.items())
 
     again = m.many(arms, seeds[:2])
-    off = sorted({k for a in arms for p, q in zip(base_runs[a], again[a]) for k in {*p, *q} if p.get(k) != q.get(k)})
+    off = changes(base_runs, again)
     res["repeat"] = {"pass": not off, "says": f"the same seed gives different results for {', '.join(off)}: look for an unseeded generator, set or dict order, or the clock" if off else "same seed, same result"}
 
     settled = base
     if spec.get("steps"):
         parts, ok, waived = [], True, ""
         for s in spec["steps"]:
-            levels, idle = [(s["value"], base)], True
+            levels, idle, felt = [(s["value"], base)], True, set()
             for k in (1, 2):
                 v = halve(s["value"], k, s.get("kind"))
                 if s.get("whole"):
@@ -554,7 +569,8 @@ def run_checks(spec, folder):
                 if v == levels[-1][0]:
                     break
                 levels.append((v, verdict(m.many(arms, seeds, {s["param"]: v}), spec, base["judged_by"])))
-                idle &= normal(levels[-1][1]["_rows"], {s["param"]: v})
+                idle &= normal(levels[-1][1]["_rows"], {s["param"]: v}, step=True)
+                felt.update(changes(base_runs, levels[-1][1]["_rows"]))
             if len(levels) < 2:
                 raise Bad(f"step '{s['param']}' = {s['value']} cannot be halved as a whole number")
             why = differs(base, levels[-1][1], spec)
@@ -562,9 +578,11 @@ def run_checks(spec, folder):
             if idle and s.get("same_ok"):
                 waived += f"; {s['param']} changes nothing, says the model's author: {s['same_ok']}"
             elif idle:
-                ok, why = False, [IDLE]
+                ok, why = False, [IDLE.replace("output", "output apart from " + ", ".join(sorted(felt))) if felt else IDLE]
             elif why:
                 ok, settled = False, levels[-1][1]
+            else:
+                waived += unmoved(sorted(felt), f"at every {s['param']}", spec)
             parts.append({"param": s["param"], "tried": [v for v, _ in levels], "changed": why, "settled": not still,
                           "means": [{str(a): round(x["mean"], 4) for a, x in l["arms"].items()} for _, l in levels],
                           "best": [l["best"] for _, l in levels]})
@@ -662,7 +680,7 @@ def run_checks(spec, folder):
     elif n > 1 and not m.lucky:
         res["seeds"] = {"pass": False, "says": "every seed gives exactly the same output. Either {seed} never reaches the generator, or no number printed depends on luck: then print one that does. If the model has no randomness, say so in words: \"seeds\": \"no randomness, because ...\""}
     else:
-        res["seeds"] = {"pass": n >= 20, "says": f"{n} seeds per arm" + ("" if n >= 20 else "; a draft, use 20 or more for an answer")}
+        res["seeds"] = {"pass": n >= 20, "says": f"{n} seeds per arm" + ("" if n >= 20 else "; a draft, use 20 or more for an answer") + unmoved(changes({a: r[:1] * n for a, r in base_runs.items()}, base_runs), "with every seed", spec)}
 
     return m, base, settled, res
 
@@ -679,7 +697,7 @@ def say(v, spec):
 
 
 def number(x):
-    return isinstance(x, (int, float)) and not isinstance(x, bool)
+    return isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(x)
 
 
 def share(x):
@@ -785,7 +803,7 @@ def cmd_check(a):
     skipped.update({c: res.pop(c)["says"] for c in void})
     if len(base["twins"]) == len(base["arms"]) - 1 > 0:
         void.append("options")
-        skipped["options"] = "tested nothing: every option gives exactly the same output in every run, so the option may not be wired into the model"
+        skipped["options"] = "tested nothing: every option gives exactly the same output in every run, so the option may not be wired into the model. If it is, print a number that it should change"
     failed = [c for c in CHECKS if c in res and not res[c]["pass"]]
     core = void + [c for c in ("step", "ledger") if c in skipped and c not in stated]
     word = VERDICTS[0 if failed else 1 if core else 2]

@@ -627,6 +627,26 @@ class Untested(unittest.TestCase):
         code, rep, out = self.go("print(json.dumps({'x':rng.random(),'boats':int(sys.argv[3])}))", "{seed} 1 {arm}", arms=[1, 2], metric="boats")
         self.assertEqual((code, rep["result"]["twins"]), (0, {}), "a number that a check asks for counts, whatever it equals")
 
+    def test_the_step_in_another_unit_is_no_output(self):
+        for echo in ("'minutes':dt*60", "'minutes':round(dt*60,1),'steps':int(24/dt+.4)"):
+            _, rep, out = self.go("print(json.dumps({'x':rng.random(),%s}))" % echo, steps=self.DT)
+            self.assertEqual(rep["failed"], ["step"], out)
+            self.assertIn("same output apart from minutes", rep["checks"]["step"]["says"])
+        self.assertEqual(self.go("print(json.dumps({'x':rng.random(),'steps':24/dt}))", steps=self.DT, metric="steps")[1]["failed"], ["step"], "asked for, so it moved")
+
+    def test_an_answer_that_never_moves_is_said(self):
+        for body, check, said in (("'x':rng.random(),'far':dt+seed", "step", "x is the same at every dt (what changes: far)"),
+                                  ("'x':dt,'id':seed*7", "seeds", "x is the same with every seed (what changes: id)"), ("'x':dt+rng.random()/99", "seeds", "")):
+            code, rep, out = self.go("print(json.dumps({%s}))" % body, steps=self.DT, tol_abs=9)
+            self.assertEqual(code, 0, out)
+            self.assertIn(said or "20 seeds per arm", rep["checks"][check]["says"])
+            self.assertEqual("the same" in rep["checks"][check]["says"], bool(said), out)
+
+    def test_a_number_in_the_command(self):
+        got = self.go("print(json.dumps({'x':rng.random()+dt}))", run=["python", "-S", "m.py", "{seed}", 1])
+        self.assertEqual(got[0], 0, got[2])
+        self.refused("is a number", "print(json.dumps({'x':1}))", tol_abs=math.inf)
+
     def test_a_seed_column_in_the_trace_is_no_luck(self):
         body = "if len(sys.argv)>2: open(sys.argv[2],'w').write('seed,t,f\\n%s,1,1\\n%s,2,%s\\n' % (seed,seed,NEXT))\nprint(json.dumps({'x':1}))"
         for after, failed in (("2", ["seeds"]), ("2+seed%2", [])):

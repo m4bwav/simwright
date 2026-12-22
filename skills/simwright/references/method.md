@@ -39,7 +39,7 @@ A smaller step should settle: the report shows three sizes. If the smallest stil
 | `seeds`, `tol`, `tol_abs` | 30 runs per arm, or in words why the model has no randomness (two runs must then agree); how far a mean may move between steps: 0.05 is 5%, or an absolute amount for a metric near zero |
 | `assumptions`, `files` | printed in the report; hashed |
 
-A setting that changes no output may not be wired into the model. The step and the seed then fail, because the numbers in the report rest on them. An extreme, another order or a set of options that changes nothing is listed as not run, like a total that never moves, and the verdict is CHECKS INCOMPLETE. A number that only repeats a setting, such as `"seed": 5`, is no output.
+A setting that changes no output may not be wired into the model. The step and the seed then fail, because the numbers in the report rest on them. An extreme, another order or a set of options that changes nothing is listed as not run, like a total that never moves, and the verdict is CHECKS INCOMPLETE. A number that only repeats a setting, such as `"seed": 5` or the step in minutes, is no output.
 
 `SW sweep` varies any name in `run` except `seed` and `trace`, which the tool fills in. `--set quota=10,20 --set boats=1,2` tries every pair, and `--set arm=A,B` tries the options; otherwise it runs the first option only, or the one named with `--arm`. `--largest` and `--smallest` need a `holds` rule and number values.
 
