@@ -39,7 +39,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-21
 
 ### L-005 · 2026-12-22 · Output that stays the same is no proof of a fault
-- Trigger: a rule that failed every model whose results do not change with the acting order also failed two honest settlements in which all people are alike
+- Trigger: a rule that failed every model whose results do not change with the acting order also failed two honest settlements: in one all people are alike, in the other nobody runs short
 - Hypothesis: "not wired in" and "cannot matter here" give the same output, and only the author can tell them apart
 - Rule: when a changed setting changes nothing, say "tested nothing" and let the author give the reason; fail only where the report's own numbers rest on that setting (step, seed)
 - Evidence: C-20261222-1, `test_an_order_that_changes_nothing`, `test_a_total_that_never_moves`
