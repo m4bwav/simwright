@@ -116,6 +116,13 @@ def names_in(rule):
     return re.findall(r"[A-Za-z_]\w*", rule or "")
 
 
+def alike(x, y, changed, spec, rule="", but=()):
+    """Do two lists of runs give the same output? Many models print their settings back, so a number that goes from a setting's
+    old value to its new one (the pairs in `changed`) does not count, unless the metric or a rule asks for it."""
+    asked = {spec["metric"], *names_in(spec.get("holds")), *names_in(rule)}
+    return all(p.get(k) == q.get(k) or k in but or k not in asked and (p.get(k), q.get(k)) in changed for p, q in zip(x, y) for k in {*p, *q})
+
+
 # ---------- known answers ----------
 
 def erlang_c(lam, mu, c):
@@ -314,17 +321,17 @@ class Model:
         raise Bad(f"no JSON line from: {' '.join(parts)}\n{stderr[-600:]}")
 
     def many(self, arms, seeds, over=None, asks=None):
-        jobs = [(a, s) for a in arms for s in (seeds[:2] if self.fixed else seeds)]
+        use = seeds[:2] if self.fixed else seeds
+        jobs = [(a, s) for a in arms for s in use]
         with ThreadPoolExecutor(WORKERS) as ex:
             got = list(ex.map(lambda j: self.run(j[0], j[1], over=over, asks=asks), jobs))
         out = {a: [g for (b, _), g in zip(jobs, got) if b == a] for a in arms}
-        if self.fixed:
-            for a, rows in out.items():
-                if rows[0] != rows[-1]:
-                    raise Bad(f"\"seeds\" says why there is no randomness ({self.spec['seeds']}), but {label(a)}two runs give different results: {rows[0]} and {rows[-1]}")
-                out[a] = rows[:1] * len(seeds)
-        self.lucky |= any(r != rows[0] for rows in out.values() for r in rows)
-        return out
+        for a, rows in out.items():
+            other = [r for r, s in zip(rows, use) if not alike(rows, [r], [(use[0], s)], self.spec)]
+            self.lucky |= bool(other)
+            if self.fixed and other:
+                raise Bad(f"\"seeds\" says why there is no randomness ({self.spec['seeds']}), but {label(a)}two runs give different results: {rows[0]} and {other[0]}")
+        return {a: rows[:1] * len(seeds) for a, rows in out.items()} if self.fixed else out
 
 
 T95 = {1: 12.71, 2: 4.30, 3: 3.18, 4: 2.78, 5: 2.57, 6: 2.45, 7: 2.36, 8: 2.31, 9: 2.26, 14: 2.14, 19: 2.09, 29: 2.05, 59: 2.00}
@@ -371,7 +378,7 @@ def verdict(runs, spec, by=None):
             ties.append(a)
     twins = {}  # options whose every run is the same as another's
     for a, b in itertools.combinations(runs, 2):
-        if runs[a] == runs[b]:
+        if alike(runs[a], runs[b], [(a, b)], spec):
             twins.setdefault(b, a)
     need = spec.get("need", 0.95)
     claim = {a: s["holds"] >= need for a, s in sums.items()} if spec.get("holds") else {}
@@ -527,21 +534,19 @@ def run_checks(spec, folder):
     base_runs = m.many(arms, seeds)
     base = verdict(base_runs, spec)
 
-    def normal(runs, names):
-        """Is every output exactly that of the normal run, apart from the settings?"""
-        def bare(rows):
-            return [{k: x for k, x in r.items() if k not in names and k not in m.settings} for r in rows]
-        return all(bare(rows) == bare(base_runs.get(a, [])[:len(rows)]) for a, rows in runs.items())
+    def normal(runs, now, rule=""):
+        """Is this the output of the normal run again, although the settings changed to `now`?"""
+        return all(a in base_runs and alike(base_runs[a], rows, [(m.base.get(k), v) for k, v in now.items()], spec, rule, m.settings) for a, rows in runs.items())
 
     again = m.many(arms, seeds[:2])
-    same = all(again[a] == base_runs[a][:2] for a in arms)
-    res["repeat"] = {"pass": same, "says": "same seed, same result" if same else "the same seed gives different results: look for an unseeded generator, set or dict order, or the clock"}
+    off = sorted({k for a in arms for p, q in zip(base_runs[a], again[a]) for k in {*p, *q} if p.get(k) != q.get(k)})
+    res["repeat"] = {"pass": not off, "says": f"the same seed gives different results for {', '.join(off)}: look for an unseeded generator, set or dict order, or the clock" if off else "same seed, same result"}
 
     settled = base
     if spec.get("steps"):
         parts, ok, waived = [], True, ""
         for s in spec["steps"]:
-            levels = [(s["value"], base)]
+            levels, idle = [(s["value"], base)], True
             for k in (1, 2):
                 v = halve(s["value"], k, s.get("kind"))
                 if s.get("whole"):
@@ -549,11 +554,11 @@ def run_checks(spec, folder):
                 if v == levels[-1][0]:
                     break
                 levels.append((v, verdict(m.many(arms, seeds, {s["param"]: v}), spec, base["judged_by"])))
+                idle &= normal(levels[-1][1]["_rows"], {s["param"]: v})
             if len(levels) < 2:
                 raise Bad(f"step '{s['param']}' = {s['value']} cannot be halved as a whole number")
             why = differs(base, levels[-1][1], spec)
             still = differs(levels[-2][1], levels[-1][1], spec) if len(levels) > 2 else why
-            idle = all(normal(v["_rows"], [s["param"]]) for _, v in levels[1:])
             if idle and s.get("same_ok"):
                 waived += f"; {s['param']} changes nothing, says the model's author: {s['same_ok']}"
             elif idle:
@@ -582,7 +587,8 @@ def run_checks(spec, folder):
                     res["repeat"] = {"pass": False, "says": f"{label(a)}seed {s} gives {off[0]} {was[off[0]]:.10g}, but {now[off[0]]:.10g} when it writes the trace: the rows checked belong to another simulation"}
                 rows = read_csv(path)
                 lines += len(rows)
-                m.lucky |= firsts.setdefault(a, rows) != rows
+                one = firsts.setdefault(a, rows)
+                m.lucky = m.lucky or len(one) != len(rows) or not alike(one, rows, [(str(first), str(s))], spec)
                 for led in spec.get("ledgers", []):
                     if len(rows) <= ("start" not in led):  # one run in which nothing happens is fine, all of them are not
                         continue
@@ -615,7 +621,7 @@ def run_checks(spec, folder):
         fails, idle = [], []
         for e in spec["extremes"]:
             runs = m.many(e.get("arms", arms), seeds[:3], e["set"], ([], [e["expect"]]))
-            if normal(runs, e["set"]):
+            if normal(runs, e["set"], e["expect"]):
                 idle.append((str(e["set"]), e.get("same_ok")))
             for a, rows in runs.items():
                 fails += [f"{label(a)}{e['set']} should give {e['expect']}, got {r}" for r in rows if not evaluate(e["expect"], r)][:1]
@@ -626,7 +632,7 @@ def run_checks(spec, folder):
         decided = bool(base["claim"]) or len(arms) > 1  # otherwise the mean itself is the answer
         for v in others:
             other = verdict(m.many(arms, seeds, {o["param"]: v}), spec, base["judged_by"])
-            if normal(other["_rows"], [o["param"]]):
+            if normal(other["_rows"], {o["param"]: v}):
                 idle.append((f"{o['param']}={v}", o.get("same_ok")))
                 continue
             hard = differs(base, other, spec, means=not decided)
@@ -773,6 +779,9 @@ def cmd_check(a):
     skipped.update({c: f"does not apply, says the model's author: {v}" for c, v in stated.items()})
     void = [c for c in CHECKS if c in res and res[c]["pass"] is None]  # declared and run, but it tested nothing
     skipped.update({c: res.pop(c)["says"] for c in void})
+    if len(base["twins"]) == len(base["arms"]) - 1 > 0:
+        void.append("options")
+        skipped["options"] = "tested nothing: every option gives exactly the same output in every run, so the option may not be wired into the model"
     failed = [c for c in CHECKS if c in res and not res[c]["pass"]]
     core = void + [c for c in ("step", "ledger") if c in skipped and c not in stated]
     word = VERDICTS[0 if failed else 1 if core else 2]
@@ -845,12 +854,13 @@ def cmd_sweep(a):
     if arm is not None and "arm" not in grid:
         print(f"option {arm} only; --arm picks another, --set arm=... compares them")
     n, first = 2 if m.fixed else spec.get("seeds", 30), spec.get("first_seed", 1)
-    rows, outputs, sign = [], [], -1 if spec.get("better") == "lower" else 1
+    rows, idle, sign = [], True, -1 if spec.get("better") == "lower" else 1
     for combo in itertools.product(*grid.values()):
         over = dict(zip(grid, combo))
         runs = m.many([arm], range(first, first + n), over)[arm]
         rows.append((over, summary(runs, spec)))
-        outputs.append([{k: x for k, x in r.items() if k not in grid} for r in runs])
+        one = runs if len(rows) == 1 else one
+        idle = idle and alike(one, runs, [(rows[0][0][k], v) for k, v in over.items()], spec)
     need = spec.get("need", 0.95)
     if edge:
         order = sorted((x for x in rows if x[1]["holds"] >= need), key=lambda x: x[0][edge], reverse=bool(a.largest))
@@ -873,9 +883,9 @@ def cmd_sweep(a):
         pathlib.Path(a.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     for o, s in rows:
         print(f"{o}  {spec['metric']} {s['mean']:.4g} (sd {s['sd']:.2g}, worst {s['max' if sign < 0 else 'min']:.4g})" + (f"  holds {s['holds']:.0%}" if "holds" in s else ""))
-    if len(outputs) > 1 and all(x == outputs[0] for x in outputs):
+    if len(rows) > 1 and idle:
         print("every setting gives exactly the same output, so none of them may be wired into the model")
-    elif n > 1 and not m.fixed and not m.lucky:
+    if n > 1 and not m.fixed and not m.lucky:
         print("every seed gives exactly the same output, so {seed} may not reach the generator")
     if pick:
         f = pick["fresh"]

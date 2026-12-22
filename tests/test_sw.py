@@ -551,8 +551,12 @@ class Untested(unittest.TestCase):
         self.assertEqual(code, 0, out)
 
     def test_options_with_one_output_are_named(self):
-        code, rep, out = self.go(self.ANY, "{seed} 1 {arm}", arms=["A", "B"])
-        self.assertEqual((code, rep["result"]["twins"]), (0, {"B": "A"}), out)
+        spec = dict(steps="no step", ledgers="no store")
+        code, rep, out = self.go(self.ANY, "{seed} 1 {arm}", arms=["A", "B"], **spec)
+        self.assertEqual((code, rep["verdict"], rep["result"]["twins"]), (0, "CHECKS INCOMPLETE", {"B": "A"}), out)
+        self.assertIn("tested nothing", rep["not_run"]["options"])
+        code, rep, out = self.go("print(json.dumps({'x':rng.random()+(sys.argv[3]=='C')}))", "{seed} 1 {arm}", arms=["A", "B", "C"], **spec)
+        self.assertEqual((code, rep["verdict"], "options" in rep["not_run"]), (0, "PASSED THE CHECKS LISTED", False), out)
         self.assertIn("B gives exactly the same output as A", out)
 
     def test_the_traced_run_is_the_run_that_counts(self):
@@ -609,6 +613,35 @@ class Untested(unittest.TestCase):
         code, rep, out = self.go(body % 1, "{seed}", ledgers=[still, {"stock": "t", "in": ["h"]}], **spec)
         self.assertEqual((code, rep["verdict"]), (0, "PASSED THE CHECKS LISTED"), out)
         self.assertIn("f never moves in any run", rep["checks"]["ledger"]["says"])
+
+    def test_a_setting_printed_back_is_no_output(self):
+        body, run = "print(json.dumps({'x':2,'rng':seed,'step':dt,'boats':int(sys.argv[3])}))", "{seed} {dt} {arm}"
+        _, rep, out = self.go(body, run, arms=[1, 2], steps=self.DT, extremes=[{"set": {"dt": 9}, "expect": "x == 2"}])
+        self.assertEqual((rep["failed"], rep["result"]["twins"]), (["step", "seeds"], {"2": 1}), out)
+        self.assertIn("tested nothing", rep["not_run"]["extremes"])
+        code, _, out = self.go(body, run, arms=[1, 2], params={"dt": 1}, seeds="no randomness")
+        self.assertEqual(code, 0, out)
+        code, rep, out = self.go("print(json.dumps({'x':rng.random(),'boats':int(sys.argv[3])}))", "{seed} 1 {arm}", arms=[1, 2], metric="boats")
+        self.assertEqual((code, rep["result"]["twins"]), (0, {}), "a number that a check asks for counts, whatever it equals")
+
+    def test_a_seed_column_in_the_trace_is_no_luck(self):
+        body = "if len(sys.argv)>2: open(sys.argv[2],'w').write('seed,t,f\\n%s,1,1\\n%s,2,%s\\n' % (seed,seed,NEXT))\nprint(json.dumps({'x':1}))"
+        for after, failed in (("2", ["seeds"]), ("2+seed%2", [])):
+            _, rep, out = self.go(body.replace("NEXT", after), "{seed}", head=self.PLAIN, trace_args=["{trace}"], always=["f > 0"])
+            self.assertEqual(rep["failed"], failed, out)
+
+    def test_a_sweep_that_changes_nothing(self):
+        for body, words, never in (("'x':rng.random(),'boats':q", ["every setting gives"], "every seed"), ("'x':q,'rng':seed", ["every seed gives"], "every setting"),
+                                   ("'x':q*rng.random()", ["pick"], "gives exactly the same output")):
+            _, _, out = self.go("q=int(sys.argv[2])\nprint(json.dumps({%s}))" % body, "{seed} {q}", ("sweep", "--set", "q=1,2"), self.PLAIN)
+            self.assertNotIn(never, out)
+            for word in words:
+                self.assertIn(word, out)
+
+    def test_the_output_that_does_not_repeat_is_named(self):
+        _, rep, out = self.go("import time\nprint(json.dumps({'x':rng.random(),'took':time.time()}))", "{seed}")
+        self.assertEqual(rep["failed"], ["repeat"], out)
+        self.assertIn("different results for took:", out)
 
     def test_a_seed_that_changes_nothing(self):
         code, rep, out = self.go("print(json.dumps({'x':2}))", "{seed}")
