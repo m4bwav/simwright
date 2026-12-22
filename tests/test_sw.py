@@ -373,14 +373,21 @@ while time.time() < end and not (here / 'stop').exists():
         return (t / "bin" / "beat").read_text() == last
 
     def test_endless_model_is_stopped_with_its_children(self):
-        """Also when what started it has ended: then nothing leads from the one to the other any more."""
-        for run in ("bin/model {seed}", "python start.py {seed}"):
-            with self.subTest(run), self.beating(start="import subprocess, sys\nsubprocess.Popen([sys.executable, 'bin/m.py'])") as t:
+        """Also when what started it has ended, for then nothing leads from the one to the other any more, or when it is in a session of its own."""
+        for run, how in (("bin/model {seed}", ""), ("python start.py {seed}", "Popen([sys.executable, 'bin/m.py'])"),
+                         ("python start.py {seed}", "run([sys.executable, 'bin/m.py'], start_new_session=True)")):
+            with self.subTest(run, how=how), self.beating(start=f"import subprocess, sys\nsubprocess.{how}") as t:
                 code, out, took = self.check(t, run, timeout=2)
                 self.assertEqual(code, 2, out)
                 self.assertIn("ran past 2 s", out)
                 self.assertLess(took, 20)
                 self.assertTrue(self.still(t), "the model is still running")
+
+    def test_a_system_without_a_shell(self):
+        """As the smallest containers are."""
+        with tempfile.TemporaryDirectory() as t, mock.patch.dict(os.environ, PATH=""):
+            code, out, _ = self.check(pathlib.Path(t), [sys.executable, "-c", "import sys; print('{\"x\": %s}' % sys.argv[1])", "{seed}"])
+            self.assertEqual(code, 0, out)
 
     def test_models_end_with_the_script(self):
         """However it ends: by the key that stops a program, a polite request, or no warning at all."""
@@ -928,30 +935,35 @@ class Honest(unittest.TestCase):
         self.assertNotIn("one at a time", self.go(cache, "{seed}", head=self.PLAIN)[2])
 
 
+def single(x):
+    """The 32-bit number nearest to x."""
+    return struct.unpack("f", struct.pack("f", x))[0]
+
+
+def digits(n):
+    return lambda x: f"{x:.{n}g}"
+
+
 class Units(unittest.TestCase):
     """A stock in moles is the same stock as in nanomoles, and in every language that can write it. What its numbers cannot show is said."""
 
     go, PLAIN, LED = Critic.go, Untested.PLAIN, {"stock": "food", "in": ["got"], "out": ["ate"]}
 
-    def store(self, unit=1.0, write=repr, lost=0.0, ticks=1, keep=float, got=lambda r: r.uniform(.5, 1.5), ate=lambda r: r.uniform(.5, 1.5)):
-        """300 days of a store of about 50 units that changes so many times a day. `keep` is how the model holds a number; the share `lost` vanishes every day."""
-        rng, food = random.Random(1), keep(50 * unit)
+    def store(self, unit=1.0, write=repr, lost=0.0, ticks=1, keep=float, flow=None, got=lambda r: r.uniform(.5, 1.5), ate=lambda r: r.uniform(.5, 1.5)):
+        """300 days of a store of about 50 units that changes so many times a day. `keep` is how the model holds a number, `flow` how it holds what comes and
+        goes, if that is another way; the share `lost` vanishes every day."""
+        rng, food, flow = random.Random(1), keep(50 * unit), flow or keep
         start, rows = food, []
         for day in range(300):
-            come, go, more, less = 0.0, 0.0, keep(got(rng) * unit / ticks), keep(ate(rng) * unit / ticks)
+            come, go, more, less = 0.0, 0.0, flow(got(rng) * unit / ticks), flow(ate(rng) * unit / ticks)
             for _ in range(ticks):
-                food, come = keep(food + more), keep(come + more)
-                food, go = keep(food - less), keep(go + less)
+                food, come = keep(food + more), flow(come + more)
+                food, go = keep(food - less), flow(go + less)
             food = keep(food - food * lost)
             rows.append({"day": str(day), "food": write(food), "got": write(come), "ate": write(go)})
         return rows, {**self.LED, "start": start}
 
     def test_a_ledger_in_any_unit_and_format(self):
-        def single(x):
-            return struct.unpack("f", struct.pack("f", x))[0]
-
-        def digits(n):
-            return lambda x: f"{x:.{n}g}"
         for name, write, keep, ticks in (("every digit", repr, float, 1), ("C", digits(6), float, 1), ("C#", digits(7), single, 60), ("32 bits", digits(9), single, 200)):
             for unit in (1e-18, 1e-9, 1, 1e6):
                 with self.subTest(name, unit=unit):
@@ -963,6 +975,19 @@ class Units(unittest.TestCase):
         self.assertTrue(sw.balance(*self.store(1800, lambda x: f"{x:.2f}", 5e-5, **flows)), "an account of 90,000.00 has seven digits too, but its flows have fewer")
         rows = [{**r, **{k: repr(float(r[k]) * 1e-15) for k in ("food", "got", "ate")}} for r in Ledger.rows(self, [(7, 5)])]
         self.assertEqual(sw.balance(rows, {**self.LED, "start": 1e-14}), [{"row": 7, "day": "7", "gap": 5e-15}])
+
+    def test_a_stock_of_millions_in_32_bits(self):
+        """150 million goes in steps of 16 there, and a hundred equal changes a day make that 1,600: few digits, though what comes and goes has many."""
+        for flow, write in ((float, repr), (float, digits(9)), (single, digits(7))):
+            for unit in (3e5, 3e6):
+                with self.subTest(write(1 / 3), unit=unit):
+                    self.assertEqual(sw.balance(*self.store(unit, write, 0, 100, single, flow)), [])
+                    self.assertTrue(sw.balance(*self.store(unit, write, 1e-3, 100, single, flow)))
+        full = [{"day": str(day), "food": "1000.0", "got": repr(12 + day / 7), "ate": repr(11.9 + day / 7)} for day in range(90)]
+        self.assertTrue(sw.balance(full, {**self.LED, "start": 1000}), "a tank that is always full shows few digits too, and spills 0.1 a day")
+        for name, purse in (("the cents are dropped", dict(unit=2000)), ("wages of 40/7 come as 5", dict(unit=200, got=lambda r: 1 / 35, ate=lambda r: 0))):
+            with self.subTest(name):
+                self.assertTrue(sw.balance(*self.store(keep=int, flow=float, **purse)), "whole numbers alone are no sign of 32 bits")
 
     def test_two_units_of_the_last_digit_are_no_leak(self):
         """Not even when they are missing only once: a row adds up four rounded numbers."""
