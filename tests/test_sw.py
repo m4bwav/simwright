@@ -927,10 +927,36 @@ class Comparing(unittest.TestCase):
             self.assertEqual(code, shift > 0, out)
             self.assertIn(says, out)
 
+    def test_a_spread_that_is_only_step_error(self):
+        """The mean hardly moves, but how bad it can get comes from the big step."""
+        def kept(big, small, mean=200):  # luck that is the same at every step, as in a model that draws its weather by the day
+            return lambda r, seed, now: {"x": mean + random.Random(seed).gauss(0, 1) * (big if now["dt"] == 1 else small)}
+
+        def fresh(big, small):
+            return lambda r, seed, now: {"x": 200 + r.gauss(0, big if now["dt"] == 1 else small)}
+        for name, model, more, code in (("herd", fresh(38, .3), {}, 1), ("honest", fresh(38, 38), {}, 0), ("allowed", fresh(38, .3), {"tol_abs": 150}, 0), ("halved", kept(40, 20), {}, 1),
+                                        ("doubled", kept(20, 40), {}, 1), ("small beside the mean", kept(6, 3), {}, 0), ("small", kept(40, 39), {}, 0), ("small, mean 0", kept(10, 9.8, 0), {}, 0),
+                                        ("halved, mean 0", kept(10, 5, 0), {"tol_abs": 2}, 1), ("allowed, mean 0", kept(10, 5, 0), {"tol_abs": 20}, 0)):
+            got, rep, out = self.go(model, steps=self.DT, **more)
+            self.assertEqual(got, code, name + out)
+            self.assertRegex(rep["checks"]["step"]["says"], "UNRELIABLE.*: most runs lie between .* and .*, then between .* and " if code else "same conclusion", name)
+
+    def test_a_fault_that_only_the_middle_step_shows(self):
+        """abs(t % 1) < dt / 2 misses every second delivery at dt 0.1 and at 0.025, and three of four at 0.05."""
+        for middle, code in ((1240, 1), (2420, 0)):
+            got, rep, out = self.go(lambda r, seed, now: {"x": {1: 2440, .5: middle, .25: 2399}[now["dt"]] + r.gauss(0, 50)}, steps=self.DT)
+            self.assertEqual(got, code, out)
+            self.assertIn("UNRELIABLE at this step: dt 1 to 0.25: at 0.5 only: mean goes from 24" if code else "same conclusion", rep["checks"]["step"]["says"])
+            self.assertNotIn("Result at the smaller step", out)
+        got, _, out = self.go(lambda r, seed, now: {"x": (120 if (now["arm"] == "A") == (now["dt"] != .5) else 100) + r.gauss(0, 5)}, arms=["A", "B"], steps=self.DT)
+        self.assertEqual(got, 1, out)
+        self.assertIn("at 0.5 only: best goes from A to B", out)
+
     def test_how_often_a_check_is_wrong(self):
         """`python tests/rates.py` measures every case with more runs."""
         for name, reps, low, high in (("honest: one number, noise 10%", 100, 0, 5), ("honest: three equal options, two steps, two orders", 40, 0, 2),
-                                      ("honest: the same with a claim true in 50%", 40, 0, 2), ("faulty: claim falls from 100% to 80%", 100, 80, 100)):
+                                      ("honest: the same with a claim true in 50%", 40, 0, 2), ("faulty: claim falls from 100% to 80%", 100, 80, 100),
+                                      ("faulty: runs spread by 40%, at a smaller step by 10%", 40, 38, 40)):
             _, spec, model = rates.CASES[name]
             with tempfile.TemporaryDirectory() as t, mock.patch.object(sw.Model, "run"), contextlib.redirect_stderr(io.StringIO()):
                 got = [rates.outcome(sw, {**rates.SPEC, **spec}, model, rep, pathlib.Path(t))[0] for rep in range(reps)].count("fail")
@@ -941,6 +967,14 @@ class Comparing(unittest.TestCase):
         self.assertEqual((code, rep["failed"]), (1, ["seeds"]), out)
         self.assertNotRegex(out, r"\b(inf|nan)")
         self.assertIn("even a doubled mean would not show", out)
+        self.assertNotIn("with every seed", out)
+
+    def test_numbers_near_zero_and_dust(self):
+        for model, says in ((lambda r, seed, now: {"x": r.gauss(0, 5)}, "a change in a mean below 6 would not show |"),  # a share of nothing says nothing
+                            (lambda r, seed, now: {"x": 2440 + r.choice((0, 5e-13))}, "- x 2440\n")):  # what rounding leaves behind is no spread
+            code, _, out = self.go(model, steps=self.DT, tol_abs=6)
+            self.assertEqual(code, 0, out)
+            self.assertIn(says, out)
 
     # ---- sweep: r of seeds from 100001 on are the fresh ones
 

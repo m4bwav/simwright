@@ -19,6 +19,7 @@ A part updated every N days by a formula is an Euler step of N days. To make it 
 - Chance: `p` per N days becomes `1 - (1 - p) ** (dt / N)`.
 - Share lost: `x *= (1 - share) ** (dt / N)`.
 - Random weather: draw it per day or year, never per step, or a smaller step changes the weather as well.
+- A daily event: count steps. `t % 1 == 0` with `t += dt` misses days, and other ones at each step size.
 - Sub-step counts (`STEPS_PER_DAY = 24`): add `"kind": "per"` to the entry so the check doubles the number. Whole-number settings: add `"whole": true`.
 
 A step is only a real event, not an approximation, when the thing happens at that moment: a monthly boat, a yearly tax. Say so in the assumptions and leave it alone. When you cannot tell which it is, report the answer both ways and ask.
@@ -36,7 +37,7 @@ A smaller step should settle: the report shows three sizes. If the smallest stil
 | `trace_args`, `ledgers` | `["--trace", "{trace}"]`; each ledger has `stock`, `in`, `out`, `start` (the value before the first row; without it row 1 is not checked), optional `tol` (relative, 1e-6) and `tol_abs`. If options start with different stocks, leave `start` out and write the starting state as the first row. Every seed is traced. Write the trace in full precision, since rounded columns look like a leak, and the stock in every row |
 | `always`, `extremes`, `order`, `known` | row rules such as `food <= capacity`, over the trace's columns and `params` (rounding dust, 1e-12, breaks none); `{"set": {...}, "expect": "..."}`; `{"param": "order", "values": [...]}`; `{"metric", "answer", "args", "set"}` or a `value` with its `source`, tested on every option unless `"arm"` names one |
 | `same_ok` | in a step, an extreme or the order: why it may change nothing |
-| `seeds`, `tol`, `tol_abs` | 30 runs per arm, or in words why the model has no randomness (two runs must then agree); how far a mean or a lead may move between steps: 0.05 is 5%, or an absolute amount for a metric near zero |
+| `seeds`, `tol`, `tol_abs` | 30 runs per arm, or in words why the model has no randomness (two runs must then agree); how far a mean, a lead or a worst case may move between steps: 0.05 is 5%, or an absolute amount for a metric near zero |
 | `workers` | how many runs go at the same time. A model that writes a file in its own folder gets 1 by itself, or its runs would read each other's numbers. Set 1 when they share a file elsewhere, or a port |
 | `assumptions`, `files` | printed in the report; hashed |
 
@@ -46,7 +47,7 @@ A setting that changes no output may not be wired into the model. The step and t
 
 ## What counts as a difference
 
-Runs are compared seed by seed. A change counts when it exceeds the tolerance and luck explains it in fewer than 1 of 100 whole checks. With 30 seeds this finds, nine times in ten, a mean that moves by the spread between runs or a claim that falls from all runs to 79%; with 100, half as much. The step line says what would not show.
+Runs are compared seed by seed: means, leads, claims and the spread. A change counts when it exceeds the tolerance and luck explains it in fewer than 2 of 100 whole checks. With 30 seeds this finds, nine times in ten, a mean that moves by the spread between runs, a claim that falls from all runs to 79% or a spread that shrinks by 60%; with 100, about half as much. The step line says what would not show.
 
 "Cannot tell" asks for more seeds: a single number differs too much between runs, or a claim crosses `need` by no more than luck. An option is "not separable" from the best when luck explains the lead, or when more than half of it is gone at a smaller step or in another order.
 
@@ -62,7 +63,7 @@ Runs are compared seed by seed. A change counts when it exceeds the tolerance an
 
 ## Randomness
 
-One generator per purpose. In agent models draw by key (`seed | agent | step | decision`), as the agents template does, so that changing one rule does not reshuffle everyone's luck; in a test on foragers this cut the noise in a comparison from 6.0 to 3.6 (independent seeds: 10.4) but ran about 7 times slower. Intervals come from separate runs, never from the steps of one run.
+One generator per purpose. In agent models draw by key (`seed | agent | step | decision`), as the agents template does, so that changing one rule does not reshuffle everyone's luck; in a test this cut the noise in a comparison from 6.0 to 3.6 but ran 7 times slower. Intervals come from separate runs, never from the steps of one run.
 
 ## Assumptions to write down
 
@@ -70,11 +71,11 @@ Who acts first and whether changes are immediate; ties (`>` or `>=`); what a dea
 
 ## Games
 
-Advance the economy in fixed ticks, never by frame time, or the result depends on the frame rate. A headless build that prints one JSON line per run can be checked like any other model.
+Advance the economy in fixed ticks, never by frame time, or the result depends on the frame rate. A headless build that prints a JSON line per run can be checked too.
 
 ## Which settings matter most
 
-Screen with Morris: scale each of k settings to 0..1, walk r random paths (4 to 10) changing one at a time by a step d, effect = (new - old) / d. Mean of the absolute effects ranks them; a large spread means the effect depends on the others. Cost r(k + 1) runs. For variance shares use SALib.
+Screen with Morris: scale each of k settings to 0..1, walk r random paths (4 to 10) changing one at a time by a step d, effect = (new - old) / d. Mean of the absolute effects ranks them; a large spread means the effect depends on the others. Cost r(k + 1) runs.
 
 ## When to move to a library
 
@@ -87,6 +88,6 @@ When the runs and seeds you need no longer finish in the time you have (give the
 - SALib 1.6.0 (Sobol indices with intervals; MIT)
 - Rapier (rigid bodies; Apache-2.0; same result on every platform only with its feature switched on)
 
-`SW check` still works on a model built with any of them.
+`SW check` works with all of them.
 
-Sources: Grimm 2020 (ODD protocol), Law 2020 (replications), Zagonel and Corbet 2006 (system dynamics), Klein 2024 (keyed draws), "Fix Your Timestep". Links: [../RESEARCH.md](../RESEARCH.md).
+Sources: [../RESEARCH.md](../RESEARCH.md).

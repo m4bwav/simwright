@@ -24,7 +24,7 @@ The model is any command that prints a JSON line, so C#, Rust or Unity headless 
 - No parameter ranking and no version comparison verb: the bare model passed both cases. Formulas for Morris screening sit in the reference.
 - No physics template: no case needs it. The step check covers it.
 - Oracles pass at 4 standard errors; intervals are reported at 95% (R-27).
-- Between steps, orders and options a difference counts when luck explains it in fewer than 1 of 100 whole checks. "Cannot tell" fails only where the numbers seen speak against the conclusion; noise alone leaves the check incomplete.
+- Between steps, orders and options a difference counts when luck explains it in fewer than 1 of 100 whole checks, and for the spread between runs in 1 more. The spread has a limit of its own because a shared one found fewer wrong means: 45% instead of 57% of those that were 10% too high. "Cannot tell" fails only where the numbers seen speak against the conclusion; noise alone leaves the check incomplete.
 - The word "validated" is not used: a report says which checks passed for which question (R-25).
 
 ## Rule and proof

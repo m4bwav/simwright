@@ -69,3 +69,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261222-3, `test_how_often_a_check_is_wrong`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-009 · 2026-12-22 · A number that is printed but never compared looks checked
+- Trigger: two faulty models passed while their own report showed the fault: a worst tenth of 142.6 that becomes 197.6 at a smaller step, and a table with 2440, 1240 and 2399 under "smaller steps give the same conclusion"
+- Hypothesis: the check compared the mean at the first and the last step size; the report had grown by numbers nobody compared
+- Rule: when a number is added to the report, compare it too or say beside it that nothing did. Read the whole report of a faulty model that passes: the fault is often in it
+- Evidence: C-20261222-4, `test_a_spread_that_is_only_step_error`, `test_a_fault_that_only_the_middle_step_shows`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
