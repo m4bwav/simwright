@@ -278,6 +278,7 @@ def balance(rows, led):
             raise Bad(f"trace has no column '{n}'; it has {list(rows[0])}")
     first_col = list(rows[0])[0]
     bad, prev, drift, slow = [], led.get("start"), 0.0, None
+    written = rounding(rows, led)
 
     def entry(i, r, gap, **more):
         e = {"row": i + 1}
@@ -295,11 +296,11 @@ def balance(rows, led):
         if prev is not None:
             gap = x[led["stock"]] - prev - sum(x[n] for n in led.get("in", [])) + sum(x[n] for n in led.get("out", []))
             size = max(1.0, abs(prev), *(abs(v) for v in x.values()))
-            room = max(led.get("tol", 1e-6) * size, led.get("tol_abs", 0))
+            room = max(led.get("tol", 1e-6) * size, led.get("tol_abs", 0), written if written <= 1e-4 else 0)
             drift += gap
             if abs(gap) > room:
                 bad.append(entry(i, r, gap))
-            elif slow is None and not bad and abs(drift) > room * max(1.0, 0.1 * math.sqrt(i + 1)):
+            elif slow is None and not bad and abs(drift) > max(room * max(1.0, 0.1 * math.sqrt(i + 1)), min(written, room) * math.sqrt(i + 1)):
                 slow = entry(i, r, drift, why="each row is within tolerance but the running total is not")
         prev = x[led["stock"]]
     return bad or ([slow] if slow else [])
@@ -309,8 +310,12 @@ def rounding(rows, led):
     """How far off a row can be only because the trace was written with few decimals."""
     room = 0.0
     for n in [led["stock"], led["stock"]] + led.get("in", []) + led.get("out", []):
-        places = max((len(r[n].split(".")[1]) for r in rows if r[n] and re.fullmatch(r"-?\d+\.\d+", r[n])), default=0)
-        room += 0.5 * 10 ** -places if 0 < places < 7 else 0
+        places = 0
+        for r in rows:
+            m = re.fullmatch(r"[-+]?\d+(?:\.(\d+))?(?:[eE]([-+]?\d+))?", r[n] or "")
+            if m:
+                places = max(places, len(m.group(1) or "") - int(m.group(2) or 0))
+        room += 0.5 * 10 ** -places if places > 0 else 0
     return room
 
 

@@ -192,6 +192,34 @@ class Critic(unittest.TestCase):
         rows = [{"t": str(i), "f": str(1e9 + 900 * i)} for i in range(1, 1001)]
         self.assertIn("running total", sw.balance(rows, {"stock": "f", "start": 1e9})[0]["why"])
 
+    def test_rounded_trace_is_not_a_slow_leak(self):
+        led = {"stock": "f", "in": ["a"], "out": ["b"], "start": 1}
+
+        def trace(seed, leak):
+            rng, f, rows = random.Random(seed), 1.0, []
+            for i in range(400):
+                a, b = rng.random() * 0.01, rng.random() * 0.01
+                f += a - b + leak
+                rows.append({"t": str(i), "f": f"{f:.6f}", "a": f"{a:.6f}", "b": f"{b:.6f}"})
+            return rows
+        for seed in range(20):
+            self.assertEqual(sw.balance(trace(seed, 0), led), [])
+            self.assertTrue(sw.balance(trace(seed, 5e-7), led))
+
+    def test_slow_leak_beside_whole_number_flows(self):
+        rows = [{"t": str(i), "f": repr(1000 - 0.0009 * i), "a": "1.0", "b": "1.0"} for i in range(1, 10001)]
+        self.assertTrue(sw.balance(rows, {"stock": "f", "in": ["a"], "out": ["b"], "start": 1000}))
+
+    def test_rounding_with_seven_places_or_an_exponent(self):
+        for size, places in ((0.01, 7), (0.00009, 6)):
+            for seed in range(20):
+                rng, f, rows = random.Random(seed), 1.0, []
+                for i in range(2000):
+                    a, b = rng.random() * size, rng.random() * size
+                    f += a - b
+                    rows.append({"t": str(i), **{k: str(round(v, places)) for k, v in (("f", f), ("a", a), ("b", b))}})
+                self.assertEqual(sw.balance(rows, {"stock": "f", "in": ["a"], "out": ["b"], "start": 1}), [])
+
     def test_float_noise_is_not_a_leak(self):
         rng, f, rows = random.Random(1), 1000.0, []
         for i in range(20000):
