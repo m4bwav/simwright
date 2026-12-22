@@ -9,7 +9,7 @@
 | waiting, servers, machines, breakdowns | `events` | jumps to the next event |
 | movement and springs | `flows`, velocity updated before position | small fixed step |
 
-Mix them only when the question needs it. Before the first run, write down two to four patterns the model should show (when hunger starts, which season is worst) and compare afterwards.
+First write down two to four patterns the model should show (when hunger starts, which season is worst) and compare afterwards.
 
 ## Expose a hidden step
 
@@ -30,13 +30,13 @@ A smaller step should settle: the report shows three sizes. If the smallest stil
 | Key | Meaning |
 |---|---|
 | `question`, `run`, `metric` | needed. `run` holds `{seed}` and any `{name}` from `params`, `steps` or `arm`; the metric is a number the model prints |
-| `better`, `holds`, `need` | `higher` or `lower`; an expression that must be true at the end of a run; the share of runs that must meet it (0.95). A rule names at least one printed number and may name `params` |
+| `better`, `holds`, `need` | `higher` or `lower`; an expression that must be true at the end of a run; the share of runs that must meet it (0.95). The metric ranks the options that meet it; when none does, how often it holds. A rule names at least one printed number and may name `params` |
 | `arms` | the options compared, passed as `{arm}`; seeds are matched between them |
 | `steps` | `[{"param": "dt", "value": 1.0}]`, halved twice (a whole number rounds down: 7, 3, 1); leave the setting out of `params` |
 | `trace_args`, `ledgers` | `["--trace", "{trace}"]`; each ledger has `stock`, `in`, `out`, `start` (the value before the first row; without it row 1 is not checked), optional `tol` (relative, 1e-6) and `tol_abs`. If options start with different stocks, leave `start` out and write the starting state as the first row. Every seed is traced. Write the trace in full precision, since rounded columns look like a leak, and the stock in every row |
 | `always`, `extremes`, `order`, `known` | row rules such as `food <= capacity`, over the trace's columns and `params` (rounding dust, 1e-12, breaks none); `{"set": {...}, "expect": "..."}`; `{"param": "order", "values": [...]}`; `{"metric", "answer", "args", "set"}` or a `value` with its `source`, tested on every option unless `"arm"` names one |
 | `same_ok` | in a step, an extreme or the order: why it may change nothing |
-| `seeds`, `tol`, `tol_abs` | 30 runs per arm, or in words why the model has no randomness (two runs must then agree); how far a mean may move between steps: 0.05 is 5%, or an absolute amount for a metric near zero |
+| `seeds`, `tol`, `tol_abs` | 30 runs per arm, or in words why the model has no randomness (two runs must then agree); how far a mean or a lead may move between steps: 0.05 is 5%, or an absolute amount for a metric near zero |
 | `workers` | how many runs go at the same time. A model that writes a file in its own folder gets 1 by itself, or its runs would read each other's numbers. Set 1 when they share a file elsewhere, or a port |
 | `assumptions`, `files` | printed in the report; hashed |
 
@@ -44,9 +44,15 @@ A setting that changes no output may not be wired into the model. The step and t
 
 `SW sweep` varies any name in `run` except `seed` and `trace`, which the tool fills in. `--set quota=10,20 --set boats=1,2` tries every pair, and `--set arm=A,B` tries the options; otherwise it runs the first option only, or the one named with `--arm`. `--largest` and `--smallest` need a `holds` rule and number values.
 
+## What counts as a difference
+
+Runs are compared seed by seed. A change counts when it exceeds the tolerance and luck explains it in fewer than 1 of 100 whole checks. With 30 seeds this finds, nine times in ten, a mean that moves by the spread between runs or a claim that falls from all runs to 79%; with 100, half as much. The step line says what would not show.
+
+"Cannot tell" asks for more seeds: a single number differs too much between runs, or a claim crosses `need` by no more than luck. An option is "not separable" from the best when luck explains the lead, or when more than half of it is gone at a smaller step or in another order.
+
 ## Another language
 
-`run` starts in the folder of `trust.json`, and its program is looked for there before the PATH: `node model.mjs --seed {seed}`, `bin/model.exe --seed {seed}`, `dotnet run model.cs -- --seed {seed}`. A script needs its interpreter in front. Tested with JavaScript, C#, Perl and PowerShell.
+`run` starts in the folder of `trust.json`, and its program is looked for there before the PATH: `node model.mjs --seed {seed}`, `bin/model.exe --seed {seed}`, `dotnet run model.cs -- --seed {seed}`. A script needs its interpreter in front. Tested: JavaScript, C#, Perl, PowerShell.
 
 - Build a compiled model first and name the built file: 159 runs took 14 s through `dotnet run` and 3 s with the built file.
 - JSON has no NaN, so JavaScript prints `null`. The check stops when a number it needs is null: the metric and the names in `holds`, or in the runs of an `extremes` or `known` case only what that case tests. Any other null may mean "none", such as the day of the first death when nobody died, and the report counts it.
@@ -72,7 +78,7 @@ Screen with Morris: scale each of k settings to 0..1, walk r random paths (4 to 
 
 ## When to move to a library
 
-When the runs and seeds you need no longer finish in the time you have (give the measured seconds per run), or the model needs space, networks, shared resources or collisions. No published size limit was found. Check the current version first; these were read on 2026-12-21:
+When the runs and seeds you need no longer finish in the time you have (give the measured seconds per run), or the model needs space, networks, shared resources or collisions. Check the current version first; these were read on 2026-12-21:
 
 - Mesa 3.5.5 (agents, grids, networks; Apache-2.0; Python 3.12+). Version 4 changes how seeds are passed, so pin a version.
 - SimPy 4.1.2 (processes that wait for, share or interrupt resources; MIT)
@@ -83,4 +89,4 @@ When the runs and seeds you need no longer finish in the time you have (give the
 
 `SW check` still works on a model built with any of them.
 
-Sources, read: Grimm and others 2020 (ODD protocol), Law 2020 (replications), Zagonel and Corbet 2006 (system dynamics tests, after Sterman), Klein and others 2024 (keyed draws), "Fix Your Timestep" (Gaffer On Games). Details and links: [../RESEARCH.md](../RESEARCH.md).
+Sources: Grimm 2020 (ODD protocol), Law 2020 (replications), Zagonel and Corbet 2006 (system dynamics), Klein 2024 (keyed draws), "Fix Your Timestep". Links: [../RESEARCH.md](../RESEARCH.md).

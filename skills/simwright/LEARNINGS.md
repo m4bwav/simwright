@@ -61,3 +61,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261222-2, `test_a_model_that_writes_in_its_folder`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+
+### L-008 · 2026-12-22 · A limit chosen by feel is wrong in both directions
+- Trigger: with three options, two steps and two orders the check failed a third of the honest models. A mean that was 10% too high passed five times in six. The first repair then called two thirds of the true winners a tie
+- Hypothesis: every comparison had a limit of its own (2 or 4 standard errors), and nobody had counted how often the whole check is wrong
+- Rule: run `tests/rates.py` before and after a change to a limit or a ranking, and read all its columns. What a rule gains on faulty models it often costs on honest ones
+- Evidence: C-20261222-3, `test_how_often_a_check_is_wrong`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22

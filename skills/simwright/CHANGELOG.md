@@ -4,6 +4,15 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261222-3 · 2026-12-22 · Unreleased: one rule for every comparison, and "cannot tell"
+- because: an independent review of the script; L-008
+- files: scripts/sw.py (`t_cut`, `luck`, `lead`, `span`, `verdict`, `differs`, `run_checks`, `cmd_check`, `cmd_sweep`), references/method.md (trust.json, What counts as a difference), SKILL.md (The report), tests (`rates.py`)
+- Options that meet the claim are ranked by the metric. Of two that never fail, the one that earns 500 now beats the one that earns 100; they used to be "not separable". When none meets the claim, the share of runs in which it holds decides, then the metric. An option that misses the claim by no more than luck stays in the contest as a tie.
+- A change between steps, orders or options counts when it exceeds the tolerance and is no luck. The limit is set for the check as a whole: it fails about 1 honest model in 100, however many options, steps and orders are compared. A lead that is mostly step error fails, or the option counts as a tie "(at dt 0.25)".
+- A claim that crosses `need` at a smaller step by what may be luck fails with "CANNOT TELL ... use more seeds". One number that differs too much between runs is listed as "cannot tell", and the verdict is CHECKS INCOMPLETE. It used to pass. A known answer too noisy to test gets the same verdict; it used to fail.
+- The report shows the result at every step size, the share a claim needs, and which change would not show. In `report.json` the entry `at` of each step replaces `means` and `best`.
+- `sweep` compares the best settings on fresh seeds with a claim too. Among settings with the same edge it prefers the better metric. When the claim failed in one of the fresh runs, it looks again on twice as many seeds. It prints ranges, names settings it cannot separate, and says when the pick is the last value tried. A name given twice under `--set` adds its values.
+
 ### C-20261222-2 · 2026-12-22 · Unreleased: honest models that were failed or refused
 - because: an independent review of the script; L-007
 - files: scripts/sw.py (`evaluate`, `breaks`, `balance`, `stamps`, `Model.alone`, `verdict`, `run_checks`), SKILL.md (The report), references/method.md (trust.json), tests
