@@ -1,9 +1,11 @@
 import contextlib, io, json, math, os, pathlib, random, shutil, subprocess, sys, tempfile, time, unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCRIPTS = ROOT / "skills" / "simwright" / "scripts"
-sys.path.insert(0, str(SCRIPTS))
+sys.path[:0] = [str(SCRIPTS), str(ROOT / "tests")]
 import sw  # noqa: E402
+import rates  # noqa: E402
 
 FIX = ROOT / "tests" / "fixtures"
 
@@ -187,8 +189,8 @@ class Critic(unittest.TestCase):
         rng, spec, flips = random.Random(5), {"metric": "x"}, 0
         for _ in range(200):
             v = [sw.verdict({a: [{"x": rng.gauss(0, 1)} for _ in range(30)] for a in "ABCDEFGH"}, spec) for _ in range(2)]
-            flips += any("best goes" in w for w in sw.differs(v[0], v[1], spec, means=False))
-        self.assertLess(flips, 16)
+            flips += any("best goes" in w for w in sw.differs(v[0], v[1], spec)[0])
+        self.assertLess(flips, 5)
 
     def test_leak_only_on_a_later_seed(self):
         head = "import sys,json\nseed=int(sys.argv[1])\n"
@@ -251,8 +253,10 @@ class Critic(unittest.TestCase):
         self.assertEqual(self.go("print(json.dumps({'x':1}))", "{seed}", better="Lower")[0], 2)
 
     def test_noisy_known_answer_does_not_pass(self):
-        rep = self.go("print(json.dumps({'x':rng.gauss(1,20)}))", "{seed}", known=[{"metric": "x", "value": 1, "source": "test"}])[1]
-        self.assertEqual(rep["failed"], ["known"])
+        for mean, failed in ((1, []), (60, ["known"])):  # noise is no fault, but a number far outside it is
+            rep = self.go(f"print(json.dumps({{'x':rng.gauss({mean},20)}}))", "{seed}", known=[{"metric": "x", "value": 1, "source": "test"}], steps="none", ledgers="none")[1]
+            self.assertEqual((rep["failed"], rep["verdict"]), (failed, sw.VERDICTS[not failed]))
+        self.assertIn("too noisy to test", rep["checks"]["known"]["says"] if not failed else self.go("print(json.dumps({'x':rng.gauss(1,20)}))", "{seed}", known=[{"metric": "x", "value": 1}])[1]["not_run"]["known"])
 
     def test_lucky_sweep_winner_is_dropped(self):
         body = "q=int(sys.argv[2]); print(json.dumps({'x':(99.7 if seed<1000 else 10) if q==3 else 49.7}))"
@@ -534,9 +538,9 @@ class Sweep(unittest.TestCase):
 
     def test_sweep_says_which_option_it_ran(self):
         with tempfile.TemporaryDirectory() as t:
-            self.assertIn("option large only", cli("sweep", self.options(t), "--set", "q=1,2")[1])
-            self.assertIn("option small only", cli("sweep", self.options(t), "--set", "q=1,2", "--arm", "small")[1])
-            self.assertNotIn("only", cli("sweep", self.options(t), "--set", "arm=large,small")[1])
+            self.assertIn("option large only", cli("sweep", self.options(t), "--set", "q=1,2", "--seeds", "3")[1])
+            self.assertIn("option small only", cli("sweep", self.options(t), "--set", "q=1,2", "--arm", "small", "--seeds", "3")[1])
+            self.assertNotIn("only", cli("sweep", self.options(t), "--set", "arm=large,small", "--seeds", "3")[1])
 
 
 class Untested(unittest.TestCase):
@@ -844,6 +848,128 @@ class Honest(unittest.TestCase):
         self.assertEqual(self.go(kept, "{seed}", head=self.PLAIN)[1]["failed"], ["repeat"])
         cache = "import os\nos.path.exists('c') or open('c','w').write('made once')\n" + self.ANY
         self.assertNotIn("one at a time", self.go(cache, "{seed}", head=self.PLAIN)[2])
+
+
+class Comparing(unittest.TestCase):
+    """What differs and what does not, on models of one line whose truth is known. `Model.run` is replaced, so no process starts."""
+
+    DT, ORDER = [{"param": "dt", "value": 1.0}], {"param": "order", "values": ["listed"]}
+
+    def go(self, model, *args, **spec):
+        """model(r, seed, now): r draws new luck for every seed, option and setting; now holds the settings of the run."""
+        def run(m, arm, seed, trace=None, over=None, asks=None):
+            now = {**m.base, "arm": arm, **(over or {})}
+            return {k: float(v) for k, v in model(random.Random(f"{seed}|{sorted(now.items(), key=str)}"), seed, now).items()}
+        spec = {"question": "q", "run": "m {seed} {arm} {dt} {order} {k} {m}", "metric": "x", "ledgers": "no stock", **spec}
+        with tempfile.TemporaryDirectory() as t, mock.patch.object(sw.Model, "run", run):
+            p, report = pathlib.Path(t, "trust.json"), pathlib.Path(t, "report.json")
+            p.write_text(json.dumps(spec), encoding="utf-8")
+            code, out, err = cli(args[0] if args else "check", p, *args[1:])
+            self.assertNotIn("Traceback", err)
+            rep = json.loads(report.read_text(encoding="utf-8"), parse_constant=self.fail) if report.is_file() else {}
+        return code, rep, out
+
+    def best(self, model, by, ties=(), **spec):
+        _, rep, out = self.go(model, **{"arms": ["A", "B", "C"], "steps": "no step", **spec})
+        self.assertIn(by, out)
+        self.assertEqual(rep["result"]["ties"], list(ties), out)
+        return rep["result"]["best"]
+
+    def test_student_t(self):
+        for n, miss, want in ((2, .05, 12.706), (3, .05, 4.303), (6, .05, 2.571), (30, .05, 2.045), (30, .01, 2.756), (31, .002, 3.385), (101, .05, 1.984), (1001, .01, 2.581)):
+            self.assertAlmostEqual(sw.t_cut(n, miss), want, places=3)
+
+    def test_the_metric_decides_among_those_that_meet_the_claim(self):
+        x, among = {"A": 100, "B": 500, "C": 550}, "judged by x among the options that meet the claim"
+        for fails, best, ties in ((15, "B", ()), (2, "B", ("C",)), (1, "C", ())):  # C breaks its claim in so many of 30 runs; 28 of 30 may be 95%
+            self.assertEqual(self.best(lambda r, seed, now: {"x": x[now["arm"]] + r.gauss(0, 5), "ok": now["arm"] != "C" or seed > fails}, among, ties, holds="ok == 1"), best)
+
+    def test_the_claim_decides_when_no_option_meets_it(self):
+        x, none = {"A": 500, "B": 100, "C": 300}, "no option meets the claim, so judged by how often it holds, then by x"
+        for tenths, best in (({"A": 2, "B": 8, "C": 2}, "B"), ({"A": 0, "B": 0, "C": 0}, "A")):
+            self.assertEqual(self.best(lambda r, seed, now: {"x": x[now["arm"]] + r.gauss(0, 5), "ok": seed % 10 < tenths[now["arm"]]}, none, holds="ok == 1"), best)
+
+    def test_a_claim_between_steps(self):
+        for fails, code, says in ((0, 0, "same conclusion"), (2, 0, "same conclusion"), (4, 1, "CANNOT TELL at this step"), (15, 1, "UNRELIABLE at this step")):
+            got, rep, out = self.go(lambda r, seed, now: {"x": 100 + r.gauss(0, 5), "ok": now["dt"] == 1 or seed > fails}, holds="ok == 1", steps=self.DT)
+            self.assertEqual(got, code, out)
+            self.assertIn(says, rep["checks"]["step"]["says"])
+            self.assertEqual("use more seeds" in out, fails == 4)
+            self.assertRegex(out, r"\| dt 0.25 \| \d+(\.\d+)? ± \d+(\.\d+)?, holds %d%% \|" % round((30 - fails) / .3))
+
+    def test_noise_that_hides_a_change(self):
+        for mean, more, code, step in ((100, {}, 0, "cannot tell"), (170, {}, 1, "**FAIL**"), (100, {"tol_abs": 60}, 0, "pass"), (100, {"seeds": 400}, 0, "pass")):
+            got, rep, out = self.go(lambda r, seed, now: {"x": r.gauss(100 if now["dt"] == 1 else mean, 60)}, steps=self.DT, **more)
+            self.assertEqual(got, code, out)
+            self.assertIn(f"| step | {step} |", out)
+            self.assertEqual(rep["verdict"], sw.VERDICTS[["**FAIL**", "cannot tell", "pass"].index(step)])
+        self.assertIn("a change in a mean below 11% would not show", out)
+        for mean, advice in ((100, "Use more seeds, about 100, or set"), (5, 'of it. Set "tol_abs"')):
+            self.assertIn(advice, self.go(lambda r, seed, now: {"x": r.gauss(mean, 60)}, steps=self.DT)[2])
+
+    def test_a_lead_that_is_only_step_error(self):
+        def model(sd, far=0):
+            return lambda r, seed, now: {"x": 100 + (4 - far if now["arm"] == "A" else -4 - far) * now["dt"] + r.gauss(0, sd)}
+        code, _, out = self.go(model(3), arms=["A", "B"], steps=self.DT)
+        self.assertEqual(code, 1, out)
+        self.assertRegex(out, r"the lead of A over B goes from \d")
+        code, rep, out = self.go(model(10), arms=["A", "B"], steps=self.DT)
+        self.assertEqual((code, rep["result"]["best"], rep["result"]["ties"]), (0, "A", ["B"]), out)
+        self.assertIn("Best: A, not separable from B (at dt 0.25); judged by x", out)
+        for error, failed in ((4, ["step"]), (1, [])):  # equal but for the step, and without randomness: at some step the lead no longer matters
+            code, rep, out = self.go(lambda r, seed, now: {"x": 100 + (error if now["arm"] == "A" else -error) * now["dt"]}, arms=["A", "B"], steps=self.DT, seeds="nothing is drawn")
+            self.assertEqual((rep["failed"], rep["result"]["ties"]), (failed, ["B"][:not failed]), out)
+
+    def test_a_lead_in_another_order(self):
+        for shift, says in ((0, "| order | pass |"), (6, "the lead of A over B goes from"), (12, "best goes from A to B")):
+            code, _, out = self.go(lambda r, seed, now: {"x": (103 if now["arm"] == "A" else 97) + r.gauss(0, 3) - shift * (now["arm"] == "A" and now["order"] == "listed")},
+                                   arms=["A", "B"], order=self.ORDER, params={"order": "shuffled"}, steps="no step")
+            self.assertEqual(code, shift > 0, out)
+            self.assertIn(says, out)
+
+    def test_how_often_a_check_is_wrong(self):
+        """`python tests/rates.py` measures every case with more runs."""
+        for name, reps, low, high in (("honest: one number, noise 10%", 100, 0, 5), ("honest: three equal options, two steps, two orders", 40, 0, 2),
+                                      ("honest: the same with a claim true in 50%", 40, 0, 2), ("faulty: claim falls from 100% to 80%", 100, 80, 100)):
+            _, spec, model = rates.CASES[name]
+            with tempfile.TemporaryDirectory() as t, mock.patch.object(sw.Model, "run"), contextlib.redirect_stderr(io.StringIO()):
+                got = [rates.outcome(sw, {**rates.SPEC, **spec}, model, rep, pathlib.Path(t))[0] for rep in range(reps)].count("fail")
+            self.assertTrue(low <= got <= high, f"{name}: {got} of {reps} failed")
+
+    def test_one_seed(self):
+        code, rep, out = self.go(lambda r, seed, now: {"x": 100 + r.gauss(0, 5), "ok": 1}, "check", "--seeds", "1", arms=["A", "B"], holds="ok == 1", steps=self.DT, order=self.ORDER, params={"order": "shuffled"})
+        self.assertEqual((code, rep["failed"]), (1, ["seeds"]), out)
+        self.assertNotRegex(out, r"\b(inf|nan)")
+        self.assertIn("even a doubled mean would not show", out)
+
+    # ---- sweep: r of seeds from 100001 on are the fresh ones
+
+    def sweep(self, model, *args, **spec):
+        return self.go(model, "sweep", *args, **{"params": {"k": 1, "m": "a"}, **spec})[2]
+
+    def test_sweep_compares_on_fresh_seeds_with_a_claim_too(self):
+        first, fresh = {1: 100, 2: 110, 3: 120}, {1: 100, 2: 110, 3: 90}
+        out = self.sweep(lambda r, seed, now: {"x": (first if seed < 1000 else fresh)[now["k"]] + r.gauss(0, 3), "ok": 1}, "--set", "k=1,2,3", holds="ok == 1")
+        self.assertRegex(out, r"\{'k': 3\} looked best first \(1\d\d.*\) but gave (8|9)\d.* on fresh seeds\npick \{'k': 2\}: on 60 fresh seeds x 1\d\d.* ± .*, holds 100.0% \(94% to 100%\), needs 95%")
+        out = self.sweep(lambda r, seed, now: {"x": first[now["k"]] + r.gauss(0, 3), "ok": now["k"] < 3 or seed < 1000}, "--set", "k=1,2,3", holds="ok == 1")
+        self.assertRegex(out, r"\{'k': 3\} looked best first, but the claim held in only 0.0% of the runs on fresh seeds\npick \{'k': 2\}")
+
+    def test_sweep_looks_again_near_the_limit(self):
+        for late, pick in ((30, 1), (4, 2)):  # k=2 fails once in the first 60 fresh runs, then in `late` of the next 120
+            out = self.sweep(lambda r, seed, now: {"x": now["k"], "luck": r.random(), "ok": now["k"] == 1 or seed != 100001 and not 100060 < seed <= 100060 + late},
+                             "--set", "k=1,2", "--largest", "k", holds="ok == 1")
+            self.assertIn(f"pick {{'k': {pick}}}", out)
+        self.assertIn("on 180 fresh seeds", out)
+        self.assertIn("k=2 is the largest value tried, so the limit may lie beyond it", out)
+
+    def test_sweep_picks_by_the_metric_beside_the_edge(self):
+        for m in (["--set", "m=a,b"], ["--set", "m=b", "--set", "m=a"]):  # a name given twice adds its values
+            out = self.sweep(lambda r, seed, now: {"x": (200 if now["m"] == "b" else 100) + r.gauss(0, 3), "ok": now["k"] < 3}, "--set", "k=1,2,3", *m, "--largest", "k", holds="ok == 1")
+            self.assertIn("pick {'k': 2, 'm': 'b'}", out)
+            self.assertNotIn("the limit may lie beyond", out)
+
+    def test_sweep_names_what_it_cannot_separate(self):
+        self.assertRegex(self.sweep(lambda r, seed, now: {"x": 100 * (now["k"] < 3) + r.gauss(0, 9)}, "--set", "k=1,2,3"), r"\nnot separable from \{'k': [12]\} on these seeds")
 
 
 if __name__ == "__main__":

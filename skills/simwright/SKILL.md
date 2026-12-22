@@ -36,11 +36,11 @@ Read [evergreen.json](evergreen.json). If `contradiction` is set or today is on 
 
 ## The report
 
-`SW check` runs what `trust.json` declares: `steps`, `ledgers`, `always` (row rules such as `store >= 0`), `extremes`, `order` (agents acting in another order), `known` (`SW known` lists the analytic answers), over `seeds`. If a check cannot apply, give the reason as a string (`"steps": "events have no step"`); it is printed as the author's claim. It starts with a time estimate; draft with `--seeds 6` and aim for under a second a run, then finish with 30. Names from `params` work in every rule. Exit 0 passed, 1 a check failed, 2 the input or model is broken.
+`SW check` runs what `trust.json` declares: `steps`, `ledgers`, `always` (row rules such as `store >= 0`), `extremes`, `order` (agents acting in another order), `known` (`SW known` lists the analytic answers), over `seeds`. If a check cannot apply, give the reason as a string (`"steps": "events have no step"`); it is printed as the author's claim. It starts with a time estimate; draft with `--seeds 6` and aim for under a second a run, then finish with 30. Names from `params` work in every rule. Exit 0 no check failed, 1 a check failed, 2 the input or model is broken.
 
 `SW ledger trace.csv --stock food --in grown --out eaten,spoiled --start 150` checks one trace on its own.
 
-Between options, `ties` are the ones the runs cannot separate from the best: say so instead of naming a winner.
+Between options, "not separable from" names those that only luck or the step sets apart from the best: say so instead of naming a winner. "Cannot tell" is no pass: use more seeds or longer runs.
 
 ## Neighbours
 

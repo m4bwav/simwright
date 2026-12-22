@@ -56,6 +56,8 @@ The same prompts, in fresh sessions, with and without the skill. Small numbers, 
 
 The last row matters: on a one-file model with an obvious question, a strong model does not need this plugin. It costs roughly twice as much per answer on the plan task.
 
+The checker itself is tested on models whose truth is known ([tests/rates.py](tests/rates.py)). With 30 seeds it fails about 1 honest model in 100. It finds a mean that moves by the spread between runs nine times in ten, and its report says which smaller change would not show.
+
 ## What it is not for
 
 Whether a game is fun or a card is fair, generating maps or creatures, one-shot Monte Carlo over ranges, fitting data, or machine learning experiments. A pass means the listed checks passed for one question. It does not mean the model matches the world.
