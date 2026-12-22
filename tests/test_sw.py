@@ -130,14 +130,14 @@ class Critic(unittest.TestCase):
         with tempfile.TemporaryDirectory() as t:
             t = pathlib.Path(t)
             (t / "m.py").write_text(head + body)
-            (t / "trust.json").write_text(json.dumps({"question": "q", "run": "python m.py " + args, "metric": "x", **spec}))
+            (t / "trust.json").write_text(json.dumps({"question": "q", "run": "python -S m.py " + args, "metric": "x", "seeds": 20, **spec}))
             code, out, err = cli(verb[0], t / "trust.json", *verb[1:])
             rep = json.loads((t / "report.json").read_text(encoding="utf-8")) if (t / "report.json").exists() else {}
         self.assertNotIn("Traceback", err)
         return code, rep, out + err
 
     def test_collapsing_claim_fails_the_step(self):
-        code, rep, _ = self.go("print(json.dumps({'x':50+dt/100,'ok':int(seed<29 and dt==1)}))", holds="ok == 1", steps=self.DT)
+        code, rep, _ = self.go("print(json.dumps({'x':50+dt/100,'ok':int(seed<19 and dt==1)}))", holds="ok == 1", steps=self.DT)
         self.assertEqual((code, rep["failed"]), (1, ["step"]))
 
     def test_partial_collapse_fails_the_step(self):
@@ -185,8 +185,8 @@ class Critic(unittest.TestCase):
 
     def test_missing_start_is_said(self):
         head = "import sys,json\n"
-        body = "if len(sys.argv)>2: open(sys.argv[2],'w').write('t,f\\n1,5\\n2,5\\n')\nprint(json.dumps({'x':1}))"
-        self.assertIn("row 1 not checked", self.go(body, "{seed}", head=head, trace_args=["{trace}"], ledgers=[{"stock": "f"}])[2])
+        body = "if len(sys.argv)>2: open(sys.argv[2],'w').write('t,f,i\\n1,5,1\\n2,6,1\\n')\nprint(json.dumps({'x':1}))"
+        self.assertIn("row 1 not checked", self.go(body, "{seed}", head=head, trace_args=["{trace}"], ledgers=[{"stock": "f", "in": ["i"]}])[2])
 
     def test_slow_leak_on_a_large_stock(self):
         rows = [{"t": str(i), "f": str(1e9 + 900 * i)} for i in range(1, 1001)]
@@ -380,13 +380,32 @@ class Shape(unittest.TestCase):
             (t / "m.py").write_text("print('{\"x\": 1}')")
             for bad, word in (({"steps": {"param": "dt", "value": 1}}, "steps"), ({"steps": [{"param": "dt"}]}, "value"), ({"ledgers": ["food"]}, "stock"),
                               ({"extremes": [{"set": {}}]}, "expect"), ({"arms": "A"}, "arms"), ({"always": "store >= 0"}, "list of rules"), ({"run": []}, "run"),
-                              ({"seeds": "many"}, "whole number"), ({"seeds": 0}, "1 or more"), ({"tol": "5%"}, "number"), ({"params": ["x"]}, "object")):
+                              ({"seeds": "30"}, "whole number"), ({"seeds": 0}, "1 or more"), ({"tol": "5%"}, "0.05"), ({"params": ["x"]}, "object")):
                 with self.subTest(bad):
                     (t / "trust.json").write_text(json.dumps({"question": "q", "run": "python m.py {seed}", "metric": "x", **bad}))
                     code, out, err = cli("check", t / "trust.json")
                     self.assertEqual(code, 2, out + err)
                     self.assertIn(word, err)
                     self.assertNotIn("Traceback", err)
+
+    def test_half_filled_entries_are_refused(self):
+        dt = {"param": "dt", "value": 1}
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t) / "trust.json"
+            for bad, word in (({"steps": ""}, "say in words"), ({"ledgers": " - "}, "say in words"), ({"seeds": ""}, "no randomness"), ({"need": 95}, "at most 1"), ({"need": 0}, "above 0"),
+                              ({"steps": [{**dt, "kind": "count"}]}, "\"per\""), ({"steps": [{**dt, "value": 0}]}, "above 0"), ({"steps": [{**dt, "value": "1"}]}, "above 0"),
+                              ({"steps": [{**dt, "same_OK": "why"}]}, "unknown keys"), ({"steps": [{**dt, "same_ok": True}]}, "reason in words"), ({"order": ["a", "b"]}, "an object"),
+                              ({"order": {"param": "who", "values": "ab"}}, "list of"), ({"known": [{"metric": "x"}]}, "\"value\""), ({"known": [{"metric": "x", "value": 1, "sets": {}}]}, "unknown keys"),
+                              ({"extremes": [{"set": ["q", 0], "expect": "x == 0"}]}, "an object"), ({"always": [{"rule": "x"}]}, "list of rules"), ({"arms": ["A", "A"]}, "different"),
+                              ({"arms": [{"name": "A"}]}, "names or numbers"), ({"holds": True}, "is text"), ({"run": "python m.py"}, "no randomness"),
+                              ({"tol": 5}, "0.05"), ({"known": [{"metric": "x", "value": 1, "tol": 5}]}, "0.05"), ({"ledgers": [{"stock": "f", "tol": 1}]}, "0.05"),
+                              ({"ledgers": [{"stock": "f", "in": "grown"}]}, "lists of columns"), ({"ledgers": [{"stock": "f", "start": "100"}]}, "number"),
+                              ({"extremes": [{"set": {}, "expect": "x == 0"}]}, "what to change"), ({"extremes": [{"set": {"q": 0}, "expect": "x == 0", "arms": "A"}]}, "list")):
+                with self.subTest(bad), self.assertRaisesRegex(sw.Bad, word):
+                    t.write_text(json.dumps({"question": "q", "run": "python m.py {seed}", "metric": "x", **bad}))
+                    sw.load_spec(t)
+            t.write_text(json.dumps({"question": "q", "run": "python m.py {seed}", "metric": "x", "steps": [{**dt, "_unit": "days"}], "order": None, "known": []}))
+            sw.load_spec(t)
 
     def test_a_reason_is_not_a_rule(self):
         for text in ("a step is a day", "nothing is negative", "no stock", "rows hold text -> no rule"):
@@ -500,6 +519,170 @@ class Sweep(unittest.TestCase):
             self.assertIn("option large only", cli("sweep", self.options(t), "--set", "q=1,2")[1])
             self.assertIn("option small only", cli("sweep", self.options(t), "--set", "q=1,2", "--arm", "small")[1])
             self.assertNotIn("only", cli("sweep", self.options(t), "--set", "arm=large,small")[1])
+
+
+class Untested(unittest.TestCase):
+    """What was never tested is refused or said. It never passes."""
+
+    go, HEAD, DT = Critic.go, Critic.HEAD, Critic.DT
+    PLAIN = "import sys,random,json\nseed=int(sys.argv[1])\nrng=random.Random(seed)\n"
+    ANY = "print(json.dumps({'x':rng.random()}))"
+
+    def refused(self, word, *args, **spec):
+        code, _, out = self.go(*args, **spec)
+        self.assertEqual(code, 2, out)
+        self.assertIn(word, out)
+
+    def test_an_input_is_not_a_result(self):
+        body, run, people = "print(json.dumps({'alive':rng.randint(10,14)}))", "{seed} 1 {people}", {"people": 20}
+        self.refused("metric 'people' is not in the output", body, run, params=people, metric="people")
+        self.refused("metric 'people' is not in the output", body, run, params=people, metric="alive", known=[{"metric": "people", "value": 20}])
+        self.refused("names nothing", body, run, params=people, metric="alive", holds="people >= 15")
+        self.refused("names nothing", body, run, params=people, metric="alive", extremes=[{"set": {"people": 0}, "expect": "people == 0"}])
+        code, _, out = self.go(body, run, params=people, metric="alive", holds="alive < people")
+        self.assertEqual(code, 0, out)
+        self.assertIn("read from the settings: people", out)
+
+    def test_what_never_reaches_the_model_is_refused(self):
+        self.refused("{arm}", self.ANY, "{seed}", arms=["A", "B"])
+        self.refused("{arm}", self.ANY, "{seed}", known=[{"metric": "x", "value": .5, "arm": "A"}])
+        self.refused("{tax}", self.ANY, "{seed}", params={"tax": 50})
+        code, _, out = self.go(self.ANY, "{seed}", params={"target": -1}, holds="x > target")
+        self.assertEqual(code, 0, out)
+
+    def test_options_with_one_output_are_named(self):
+        code, rep, out = self.go(self.ANY, "{seed} 1 {arm}", arms=["A", "B"])
+        self.assertEqual((code, rep["result"]["twins"]), (0, {"B": "A"}), out)
+        self.assertIn("B gives exactly the same output as A", out)
+
+    def test_the_traced_run_is_the_run_that_counts(self):
+        body = ("t=len(sys.argv)>2\nif t: open(sys.argv[2],'w').write('t,f,g\\n1,5,1\\n2,6,1\\n')\n"
+                "print(json.dumps({'x':rng.random()+(9 if t and seed==4 and %s else 0)}))")
+        spec = dict(head=self.PLAIN, trace_args=["{trace}"], ledgers=[{"stock": "f", "in": ["g"]}])
+        code, rep, out = self.go(body % "True", "{seed}", **spec)
+        self.assertEqual((code, rep["failed"]), (1, ["repeat"]), out)
+        self.assertIn("seed 4 gives x", out)
+        self.assertEqual(self.go(body % "False", "{seed}", **spec)[0], 0)
+
+    def test_known_covers_every_option(self):
+        body, known = "print(json.dumps({'x':rng.gauss(1 if sys.argv[2]=='A' else 2,.01)}))", {"metric": "x", "value": 1, "source": "test"}
+        code, rep, out = self.go(body, "{seed} {arm}", head=self.PLAIN, arms=["A", "B"], known=[known])
+        self.assertEqual((code, rep["failed"]), (1, ["known"]), out)
+        self.assertIn("B: x ", rep["checks"]["known"]["says"])
+        code, rep, out = self.go(body, "{seed} {arm}", head=self.PLAIN, arms=["A", "B"], known=[{**known, "arm": "A"}])
+        self.assertEqual(code, 0, out)
+        self.assertIn("A: x ", rep["checks"]["known"]["says"])
+
+    def test_an_order_that_changes_nothing(self):
+        spec, order = dict(params={"who": "listed"}, steps="no step", ledgers="no store"), {"param": "who", "values": ["listed", "reversed"]}
+        code, rep, out = self.go(self.ANY, "{seed} 1 {who}", order=order, **spec)
+        self.assertEqual((code, rep["verdict"]), (0, "CHECKS INCOMPLETE"), out)
+        self.assertIn("with who=reversed every run gives exactly the same output", rep["not_run"]["order"])
+        code, rep, out = self.go(self.ANY, "{seed} 1 {who}", order={**order, "same_ok": "all are alike"}, **spec)
+        self.assertEqual((code, rep["verdict"]), (0, "PASSED THE CHECKS LISTED"), out)
+        self.assertIn("says the model's author: all are alike", rep["checks"]["order"]["says"])
+        self.refused("another value", self.ANY, "{seed} 1 {who}", order={**order, "values": ["listed"]}, **spec)
+        code, rep, out = self.go("print(json.dumps({'x':1+rng.random()+(sys.argv[3]=='reversed')/1e6}))", "{seed} 1 {who}", order={**order, "values": ["revresed", "reversed"]}, **spec)
+        self.assertEqual((code, rep["verdict"]), (0, "PASSED THE CHECKS LISTED"), out)
+        self.assertIn("with who=revresed every run gives exactly the same output", rep["checks"]["order"]["says"])
+
+    def test_an_extreme_that_changes_nothing(self):
+        body, spec = "print(json.dumps({'x':rng.random(),'y':int(sys.argv[3])}))", dict(params={"q": 1, "deaf": 1}, steps="no step", ledgers="no store")
+        deaf, wired = {"set": {"deaf": 0}, "expect": "x >= 0"}, {"set": {"q": 0}, "expect": "y == 0"}
+        code, rep, out = self.go(body, "{seed} 1 {q} {deaf}", extremes=[deaf], **spec)
+        self.assertEqual((code, rep["verdict"]), (0, "CHECKS INCOMPLETE"), out)
+        self.assertIn("tested nothing", rep["not_run"]["extremes"])
+        for extremes, word in (([deaf, wired], "with {'deaf': 0} every run gives exactly the same output"), ([{**deaf, "same_ok": "one is plenty"}], "says the model's author: one is plenty")):
+            code, rep, out = self.go(body, "{seed} 1 {q} {deaf}", extremes=extremes, **spec)
+            self.assertEqual((code, rep["verdict"]), (0, "PASSED THE CHECKS LISTED"), out)
+            self.assertIn(word, rep["checks"]["extremes"]["says"])
+        self.assertEqual(self.go(body, "{seed} 1 {q} {deaf}", extremes=[{**deaf, "expect": "x < 0"}], **spec)[0], 1)
+
+    def test_a_total_that_never_moves(self):
+        body = "if len(sys.argv)>2: open(sys.argv[2],'w').write('t,f,g,h\\n1,5,0,1\\n2,5,0,%s\\n')\nprint(json.dumps({'x':rng.random()}))"
+        spec, still = dict(head=self.PLAIN, trace_args=["{trace}"], steps="no step"), {"stock": "f", "in": ["g"], "start": 5}
+        code, rep, out = self.go(body % 1, "{seed}", ledgers=[still], **spec)
+        self.assertEqual((code, rep["verdict"]), (0, "CHECKS INCOMPLETE"), out)
+        self.assertIn("tested nothing: f never moves", rep["not_run"]["ledger"])
+        code, rep, out = self.go(body % 2, "{seed}", ledgers=[still, {"stock": "t", "in": ["h"]}], **{**spec, "steps": "no step"})
+        self.assertEqual(rep["failed"], ["ledger"], out)
+        code, rep, out = self.go(body % 1, "{seed}", ledgers=[still, {"stock": "t", "in": ["h"]}], **spec)
+        self.assertEqual((code, rep["verdict"]), (0, "PASSED THE CHECKS LISTED"), out)
+        self.assertIn("f never moves in any run", rep["checks"]["ledger"]["says"])
+
+    def test_a_seed_that_changes_nothing(self):
+        code, rep, out = self.go("print(json.dumps({'x':2}))", "{seed}")
+        self.assertEqual((code, rep["failed"]), (1, ["seeds"]), out)
+
+    def test_a_model_without_randomness(self):
+        head, body = "import sys,json\n", "print(json.dumps({'x':2,'ok':int(float(sys.argv[1])==1)}))"
+        code, rep, out = self.go(body, "{dt}", head=head, seeds="no randomness: fixed prices", params={"dt": 1.0})
+        self.assertEqual(code, 0, out)
+        self.assertIn("fixed prices", rep["checks"]["seeds"]["says"])
+        self.assertLess(rep["runs"], 8)
+        code, rep, out = self.go(body, "{dt}", head=head, seeds="no randomness", holds="ok == 1", steps=self.DT)
+        self.assertEqual((code, rep["failed"]), (1, ["step"]), out)
+        self.assertIn('"ok == 1" holds', out)
+        one = rep["result"]["arms"]["null"]
+        self.assertEqual((one["n"], one["holds"], "holds95" in one), (1, 1, False), "copies of one run are not 30 runs")
+        self.refused("different results", self.ANY, "{seed}", seeds="no randomness")
+        code, _, out = self.go("print(json.dumps({'x':3-abs(2-int(sys.argv[1]))}))", "{q}", ("sweep", "--set", "q=1,2,3"), head, seeds="no randomness")
+        self.assertIn("pick {'q': 2}", out)
+        self.assertNotIn("fresh", out)
+
+    def test_an_outcome_that_never_varies_beside_a_trace_that_does(self):
+        body = "if len(sys.argv)>2: open(sys.argv[2],'w').write('t,f\\n1,%s\\n' % rng.random())\nprint(json.dumps({'alive':20}))"
+        code, _, out = self.go(body, "{seed}", head=self.PLAIN, metric="alive", trace_args=["{trace}"], always=["f >= 0"])
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.go(body, "{seed}", head=self.PLAIN, metric="alive")[1]["failed"], ["seeds"])
+
+    def test_a_trace_with_nothing_to_compare(self):
+        body = ("n=%s\nif len(sys.argv)>2: open(sys.argv[2],'w').write('t,f\\n'+''.join(f'{i},5\\n' for i in range(n)))\n"
+                "print(json.dumps({'x':rng.random()}))")
+        led, start = {"stock": "f"}, {"stock": "f", "start": 5}
+        for rows, spec, code in ((0, {"always": ["f >= 9"]}, 2), (0, {"ledgers": [start]}, 2), (1, {"ledgers": [led]}, 2), (1, {"ledgers": [start]}, 0),
+                                 ("0 if seed==3 else 4", {"ledgers": [led], "always": ["f == 5"]}, 0), (4, {"always": ["1 >= 0"]}, 2)):
+            with self.subTest(rows=rows, spec=spec):
+                got, _, out = self.go(body % rows, "{seed}", head=self.PLAIN, trace_args=["{trace}"], **spec)
+                self.assertEqual(got, code, out)
+        with self.assertRaises(sw.Bad):
+            sw.balance([{"t": "1", "f": "5"}], led)
+
+    def test_an_odd_whole_step(self):
+        body = "print(json.dumps({'x':100+rng.random()+dt/1000}))"
+        for start, tried in ((7, [7, 3, 1]), (4, [4, 2, 1]), (2, [2, 1])):
+            rep = self.go(body, steps=[{"param": "dt", "value": start, "whole": True}])[1]
+            self.assertEqual((rep["failed"], rep["checks"]["step"]["steps"][0]["tried"]), ([], tried))
+        self.refused("cannot be halved", body, steps=[{"param": "dt", "value": 1, "whole": True}])
+
+    def test_a_refused_run_leaves_no_old_verdict(self):
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            (t / "m.py").write_text("import sys\nprint('{\"x\": %s}' % sys.argv[1])")
+            (t / "trust.json").write_text(json.dumps({"question": "q", "run": "python m.py {seed}", "metric": "x"}))
+            self.assertEqual(cli("check", t / "trust.json")[0], 0)
+            self.assertEqual(cli("check", t / "trsut.json")[0], 2)
+            self.assertTrue((t / "report.md").exists(), "a mistyped name must not cost the report")
+            (t / "m.py").write_text("raise SystemExit('broken')")
+            self.assertEqual(cli("check", t / "trust.json")[0], 2)
+            self.assertFalse((t / "report.md").exists() or (t / "report.json").exists())
+            (t / "report.md").write_text("# My own notes\n")
+            code, _, err = cli("check", t / "trust.json")
+            self.assertEqual(code, 2)
+            self.assertIn("--out", err)
+            self.assertEqual((t / "report.md").read_text(), "# My own notes\n")
+
+    def test_infinity_nobody_asks_for(self):
+        body = "print(json.dumps({'x':rng.random(),'first_death':float('inf')}))"
+        code, _, out = self.go(body, "{seed}")
+        self.assertEqual(code, 0, out)
+        self.assertIn("first_death in 23 of 23 runs", out)
+        self.refused("not a number for ['first_death']", body, "{seed}", holds="first_death > 9")
+
+    def test_fewer_seeds_than_one(self):
+        for verb in ("check",), ("sweep", "--set", "q=1"):
+            for n in ("0", "-3"):
+                self.refused("1 or more", "print('{\"x\": 1}')", "{seed} 1 {q}", (*verb, "--seeds", n), params={"q": 1})
 
 
 if __name__ == "__main__":
