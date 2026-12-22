@@ -274,9 +274,8 @@
     "half as much again does not"
    ],
    "evidence": {
-    "type": "file",
-    "path": "README.md",
-    "check": "python evals/check_island.py exits 0"
+    "type": "command",
+    "run": "python evals/check_island.py"
    },
    "runs": 3,
    "tools": [
