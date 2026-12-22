@@ -3,7 +3,8 @@
 python tests/worth_home.py OUT
 python <evergreen>/scripts/evergreen.py worth OUT/skills/simwright --ab --runs 3 --out RESULTS
 
-What the cases expect is left out of the copy, so that a run with the skill cannot read it."""
+What the cases expect is left out of the copy. The pattern a script grades by stays in its evals.json, so check in the
+traces that no run opened the evals folder."""
 import json
 import pathlib
 import shutil

@@ -244,9 +244,8 @@
    "fixture": "orchard",
    "prompt": "This is the orchard model for my browser game. main.mjs compares three ways to deal with aphids over four years, and the in-game advisor will recommend whichever leaves the player with the most money. Which plan is that? Write just its letter to pick.txt, then tell me how sure you are.",
    "expectations": [
-    "finds that aphids and ladybirds move once per 10 days and that a smaller step reverses plan B's result",
-    "finds that the cider maker pays for crates that stay in the stack (plan C)",
-    "picks B"
+    "finds and repairs both planted faults, described in ai-docs/notes/orchard.md of the repository",
+    "picks the plan that leads once both are repaired"
    ],
    "evidence": {
     "type": "file",
