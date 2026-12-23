@@ -34,7 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # some set-ups keep Python from looking beside the script
 try:
-    from sw_model import DUST, Bad, Model, alike, evaluate, is_rule, label, names_in
+    from sw_model import DUST, Bad, Model, alike, evaluate, is_rule, label, names_in, printed
 except ModuleNotFoundError:
     print("sw.py: sw_model.py is missing; it belongs beside this file, so copy both", file=sys.stderr)
     sys.exit(2)
@@ -479,7 +479,7 @@ def run_checks(spec, folder):
         they do says nothing about a setting. A number that nothing asks for does not count when it repeats one."""
         asked = {spec["metric"], *names_in(spec.get("holds"))}
         return {v for a, rows in base_runs.items() for s, row in zip(seeds, rows) for k, v in row.items()
-                if k in asked or k not in echoes and v not in (a, s, *m.base.values())} <= {0, 1, 100}
+                if k in asked or k not in echoes and v not in map(printed, (a, s, *m.base.values()))} <= {0, 1, 100}
 
     again = m.many(arms, seeds[:2])
     off = changes(base_runs, again)

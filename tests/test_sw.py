@@ -675,6 +675,8 @@ class Untested(unittest.TestCase):
         code, rep, out = self.go(self.ANY, "{seed} 1 {arm}", arms=["A", "B"], **spec)
         self.assertEqual((code, rep["verdict"], rep["result"]["twins"]), (0, "CHECKS INCOMPLETE", {"B": "A"}), out)
         self.assertIn("tested nothing", rep["not_run"]["options"])
+        code, rep, out = self.go("print(json.dumps({'x':rng.random(),'litres':float(sys.argv[3])}))", "{seed} 1 {arm}", arms=["8000", "9000"], **spec)
+        self.assertEqual((code, rep["result"]["twins"]), (0, {"9000": "8000"}), "options written as text, printed back as numbers")
         code, rep, out = self.go("print(json.dumps({'x':rng.random()+(sys.argv[3]=='C')}))", "{seed} 1 {arm}", arms=["A", "B", "C"], **spec)
         self.assertEqual((code, rep["verdict"], "options" in rep["not_run"]), (0, "PASSED THE CHECKS LISTED", False), out)
         self.assertIn("B gives exactly the same output as A", out)
@@ -786,7 +788,7 @@ class Untested(unittest.TestCase):
     def test_a_yes_or_no_that_never_changes(self):
         """A colony that lives in 97 of 100 runs often lives in all of them, at every step. So does one whose model ignores the step."""
         def check(prints, args="{seed} {dt} {people}", **spec):
-            spec = {"metric": "alive", "params": {"people": 20}, "steps": self.DT, "ledgers": "no store", **spec}
+            spec = {"metric": "alive", "params": {"people": "20"}, "steps": self.DT, "ledgers": "no store", **spec}
             code, rep, out = self.go("print(json.dumps({%s}))" % prints, args, **spec)
             self.assertEqual(code, int(rep["verdict"] == "DO NOT USE YET"), out)
             return rep["verdict"], rep["failed"], rep["not_run"], rep["checks"]

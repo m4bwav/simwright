@@ -91,11 +91,20 @@ def names_in(rule):
     return re.findall(r"[A-Za-z_]\w*", rule or "")
 
 
+def printed(x):
+    """A setting as a model prints it back. Options are often written as text, and "8000" comes back as 8000."""
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return x
+
+
 def alike(x, y, changed, spec, rule="", but=(), step=False):
     """Do two lists of runs give the same output? Many models print their settings back, so a number that goes from a setting's
     old value to its new one (the pairs in `changed`) does not count, unless the metric or a rule asks for it. Nor does a `step`
     in another unit: minutes for hours, or steps a day."""
     asked = {spec["metric"], *names_in(spec.get("holds")), *names_in(rule)}
+    changed = [*changed, *((printed(p), printed(q)) for p, q in changed)]
 
     def echo(p, q):
         return (p, q) in changed or step and p and q and any(math.isclose(p * a, q * b, rel_tol=0.01) for old, new in changed for a, b in ((new, old), (old, new)))
