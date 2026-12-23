@@ -137,6 +137,17 @@ for file, spec in (("tanks", {**tank, "arms": ["8000", "9000", "10000"]}), ("nea
     case(f"tank-{file}", f"python sw.py check tank/{file}.json --out tank/{file}")
 case("tank-near-300", "python sw.py check tank/near.json --out tank/near --seeds 300")
 
+# The same tank when its size never reaches the rules, only the price. Then one that prints nothing but whether it lasted.
+source = (work / "tank/tank.py").read_text(encoding="utf-8")
+(work / "tank/ignored.py").write_text(source.replace("p.litres, 0.0", "10000, 0.0").replace("min(p.litres", "min(10000"), encoding="utf-8")
+(work / "tank/lasted.py").write_text(source[:source.index("print(")] + 'print(json.dumps({"lasted": int(empty == 0)}))' + chr(10), encoding="utf-8")
+lasted = {"question": "Does a tank of 10000 litres last the season?", "run": "python lasted.py --seed {seed} --dt {dt}", "metric": "lasted", "steps": tank["steps"]}
+for file, spec in (("ignored", {**tank, "run": "python ignored.py --seed {seed} --litres {arm}", "steps": "rain and use are spread evenly over the day", "arms": ["8000", "9000", "10000"]}),
+                   ("lasted", lasted)):
+    (work / f"tank/{file}.json").write_text(json.dumps(spec, indent=1), encoding="utf-8")
+    case(f"tank-{file}", f"python sw.py check tank/{file}.json --out tank/{file}")
+case("sweep-ignored", "python sw.py sweep tank/ignored.json --set arm=8000,10000")
+
 # A sweep whose best setting fails on fresh seeds, and one in which none is good enough.
 case("sweep-lucky", "python sw.py sweep flows/trust.json --set harvest=0.5,0.51,0.52,0.53,0.54,0.55,0.56 --largest harvest")
 case("sweep-none", "python sw.py sweep flows/trust.json --set harvest=0.54,0.55,0.56 --largest harvest")
