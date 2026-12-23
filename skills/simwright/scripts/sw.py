@@ -55,7 +55,8 @@ SHAPES = {"steps": ("param value", "kind whole same_ok"), "ledgers": ("stock", "
           "order": ("param values", "same_ok"), "known": ("metric", "answer args value source arm set tol tol_abs")}
 VERDICTS = ("DO NOT USE YET", "CHECKS INCOMPLETE", "PASSED THE CHECKS LISTED")
 CURE = "write every digit, and keep the stock in 64 bits"
-IDLE = "every run gives exactly the same output, so the setting may not be wired into the model. If it should change nothing, say why in \"same_ok\""
+IDLE = ("every run gives exactly the same output, so the setting may not be wired into the model. If it is, print a number that it "
+        "should change, or say why it changes nothing in \"same_ok\"")
 
 
 # ---------- known answers ----------
@@ -470,6 +471,19 @@ def run_checks(spec, folder):
         """Is this the output of the normal run again, although the settings changed to `now`?"""
         return all(a in base_runs and alike(base_runs[a], rows, [(m.base.get(k), v) for k, v in now.items()], spec, rule, m.settings, step) for a, rows in runs.items())
 
+    echoes = set()  # numbers that repeat the step in another unit
+
+    def only_yes_or_no():
+        """Do the normal runs print nothing but yes or no, as 0 and 1 or 0 and 100? Then all of them often agree by chance, and that
+        they do says nothing about a setting. A number that nothing asks for does not count when it repeats one."""
+        seen, asked = {}, {spec["metric"], *names_in(spec.get("holds"))}
+        for a, rows in base_runs.items():
+            for s, row in zip(seeds, rows):
+                for k, v in row.items():
+                    if k in asked or k not in echoes and v not in (a, s, *m.base.values()):
+                        seen.setdefault(k, set()).add(v)
+        return all(v <= {0, 1} or v <= {0, 100} for v in seen.values())
+
     again = m.many(arms, seeds[:2])
     off = changes(base_runs, again)
     res["repeat"] = {"pass": not off, "says": f"the same seed gives different results for {', '.join(off)}: look for an unseeded generator, set or dict order, the clock, or a file that runs at the same time share (\"workers\": 1)" if off else "same seed, same result"}
@@ -485,7 +499,7 @@ def run_checks(spec, folder):
 
     settled = base
     if spec.get("steps"):
-        parts, ok, sure, notes, blur = [], True, False, [], (0, 0, False)
+        parts, ok, sure, mute, notes, blur = [], True, False, False, [], (0, 0, False)
         for s in spec["steps"]:
             levels, idle, felt = [(s["value"], base)], True, set()
             for v in sizes(s)[1:]:
@@ -495,6 +509,7 @@ def run_checks(spec, folder):
             if len(levels) < 2:
                 raise Bad(f"step '{s['param']}' = {s['value']} cannot go to a smaller whole number: none from 2 to a million divides it")
             last = levels[-1][1]
+            echoes.update(felt if idle else ())
             turned, moved, maybe, near, hidden = differs(base, last, spec, looks)
             why, still = turned + moved + maybe, any(differs(levels[-2][1], last, spec, looks)[:3])
             odd = [] if why or len(levels) < 3 else sum(differs(base, levels[1][1], spec, 10 * looks)[:2], [])  # for a tenth of the luck
@@ -504,6 +519,9 @@ def run_checks(spec, folder):
                 why[-1] += " (still moving at the smallest step)"
             if idle and s.get("same_ok"):
                 notes.append(f"{s['param']} changes nothing, says the model's author: {s['same_ok']}")
+            elif idle and only_yes_or_no():
+                mute = True
+                notes.append(f"{s['param']} {short(s['value'])} to {short(levels[-1][0])}: the model prints only yes or no, and {IDLE}")
             elif idle:
                 ok, sure, why = False, True, [IDLE.replace("output", "output apart from " + ", ".join(sorted(felt))) if felt else IDLE]
             elif why:
@@ -513,6 +531,7 @@ def run_checks(spec, folder):
                 notes.append(unmoved(sorted(felt), f"at every {s['param']}", spec))
             parts.append({"param": s["param"], "tried": [v for v, _ in levels], "changed": why, "settled": not still, "at": [public(l) for _, l in levels]})
         note, told = unseen(blur, "at a smaller step")
+        told = None if mute else told
         res["step"] = {"pass": ok and told, "says": "; ".join(filter(None, ["smaller steps give the same conclusion" if told else "", *notes, note])) if ok else
                        ("UNRELIABLE" if sure else "CANNOT TELL") + " at this step: " + "; ".join(f"{p['param']} {short(p['tried'][0])} to {short(p['tried'][-1])}: " + ", ".join(p["changed"]) for p in parts if p["changed"]), "steps": parts}
 
@@ -606,7 +625,11 @@ def run_checks(spec, folder):
     if m.fixed:
         res["seeds"] = {"pass": True, "says": f"two runs agree; there is no randomness, says the model's author: {spec['seeds']}"}
     elif n > 1 and not m.lucky:
-        res["seeds"] = {"pass": False, "says": "every seed gives exactly the same output. Either {seed} never reaches the generator, or no number printed depends on luck: then print one that does. If the model has no randomness, say so in words: \"seeds\": \"no randomness, because ...\""}
+        rare = only_yes_or_no()
+        says = ("the model prints only yes or no, and " if rare else "") + "every seed gives exactly the same output. Either {seed} never "
+        says += "reaches the generator, or luck changes no number that is printed: then print one that it does change. If the model has no "
+        says += "randomness, say so in words: \"seeds\": \"no randomness, because ...\""
+        res["seeds"] = {"pass": None if rare else False, "says": says}
     else:
         same = unmoved(changes({a: r[:1] * n for a, r in base_runs.items()}, base_runs), "with every seed", spec) if n > 1 else ""
         notes = [f"{n} seeds per arm{further}", stuck, "" if n >= 20 else "a draft, use 20 or more for an answer", same]

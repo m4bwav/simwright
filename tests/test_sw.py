@@ -765,7 +765,7 @@ class Untested(unittest.TestCase):
         self.refused("is a number", "print(json.dumps({'x':1}))", tol_abs=math.inf)
 
     def test_a_seed_column_in_the_trace_is_no_luck(self):
-        body = "if len(sys.argv)>2: open(sys.argv[2],'w').write('seed,t,f\\n%s,1,1\\n%s,2,%s\\n' % (seed,seed,NEXT))\nprint(json.dumps({'x':1}))"
+        body = "if len(sys.argv)>2: open(sys.argv[2],'w').write('seed,t,f\\n%s,1,1\\n%s,2,%s\\n' % (seed,seed,NEXT))\nprint(json.dumps({'x':7}))"
         for after, failed in (("2", ["seeds"]), ("2+seed%2", [])):
             _, rep, out = self.go(body.replace("NEXT", after), "{seed}", head=self.PLAIN, trace_args=["{trace}"], always=["f > 0"])
             self.assertEqual(rep["failed"], failed, out)
@@ -782,6 +782,31 @@ class Untested(unittest.TestCase):
         _, rep, out = self.go("import time\nprint(json.dumps({'x':rng.random(),'took':time.time()}))", "{seed}")
         self.assertEqual(rep["failed"], ["repeat"], out)
         self.assertIn("different results for took:", out)
+
+    def test_a_yes_or_no_that_never_changes(self):
+        """A colony that lives in 97 of 100 runs often lives in all of them, at every step. So does one whose model ignores the step."""
+        def check(prints, args="{seed} {dt} {people}", **spec):
+            spec = {"metric": "alive", "params": {"people": 20}, "steps": self.DT, "ledgers": "no store", **spec}
+            code, rep, out = self.go("print(json.dumps({%s}))" % prints, args, **spec)
+            self.assertEqual(code, int(rep["verdict"] == "DO NOT USE YET"), out)
+            return rep["verdict"], rep["failed"], rep["not_run"], rep["checks"]
+        for prints in ("'alive':1", "'alive':0", "'alive':100,'fed':1", "'alive':1,'seed':seed,'dt':dt,'minutes':dt*60,'people':20"):
+            verdict, failed, unsure, _ = check(prints)
+            self.assertEqual((verdict, failed), ("CHECKS INCOMPLETE", []), prints)
+            for row, advice in (("step", "print a number that it should change"), ("seeds", "print one that it does change")):
+                self.assertIn("prints only yes or no", unsure[row])
+                self.assertIn(advice, unsure[row])
+        verdict, failed, unsure, checks = check("'alive':int(seed!=3)")  # another seed changes it, another step does not
+        self.assertEqual((verdict, failed, "step" in unsure, "seeds" in checks), ("CHECKS INCOMPLETE", [], True, True))
+        # a number beside it settles it, for a step and a seed that reach the model and for those that do not
+        for beside, failed in (("rng.random()+dt/99", []), ("rng.random()", ["step"]), ("5+dt/99", ["seeds"]), ("7", ["step", "seeds"])):
+            self.assertEqual(check("'alive':1,'food':" + beside)[1], failed, beside)
+        self.assertEqual(check("'alive':20")[1], ["step", "seeds"], "how many live is no yes or no")
+        # one step that changes nothing hides no other that does
+        both = [*self.DT, {"param": "week", "value": 4, "whole": True}]
+        _, failed, _, checks = check("'alive':int(int(sys.argv[4])==4)", "{seed} {dt} {people} {week}", steps=both, seeds="nothing is drawn")
+        self.assertEqual(failed, ["step"])
+        self.assertIn("week 4 to 1", checks["step"]["says"])
 
     def test_a_seed_that_changes_nothing(self):
         code, rep, out = self.go("print(json.dumps({'x':2}))", "{seed}")
