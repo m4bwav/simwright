@@ -111,7 +111,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
 
 ### L-014 · 2026-12-22 · Trying until one passes finds luck
-- Trigger: `sweep` confirmed its pick on fresh seeds and still, among 200 settings that all miss their claim by a little, named one in 98 of 100 sweeps
+- Trigger: `sweep` confirmed its pick on fresh seeds and still, among 200 settings that all miss their claim by a little, named one in 59 of 60 sweeps
 - Hypothesis: the confirmation was strict enough for one setting, and nobody had counted how many get their turn
 - Rule: where code goes on until something passes, divide the chance of an error by the number of candidates. Measure with 1, 20 and 200 candidates that are all a little too bad, then put a good one among them: it still has to be found
 - Evidence: C-20261222-8, `test_a_sweep_of_many_settings_is_not_won_by_luck`, tests/rates.py
