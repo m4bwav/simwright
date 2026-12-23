@@ -20,18 +20,62 @@ claude plugin install simwright@simwright
 
 Other agents (Copilot, Codex, Cursor, Gemini CLI): copy `skills/simwright` into the agent's skills folder.
 
-Python 3.9 or later. `sw.py` uses the standard library only. Your model can be in any language, as long as it prints a line of JSON.
+Python 3.9 or later. `sw.py` uses the standard library only. Your model can be in [any language](#check-a-program-you-already-have), as long as it prints a line of JSON.
 
 ## Quick start
 
-Ask "which plan does my model favour?", "can I trust this simulation?" or "simulate a bakery over a year". Or run it yourself:
+With an agent, ask "which plan does my model favour?", "can I trust this simulation?" or "simulate a bakery over a year".
+
+Without one, get the script and start a model:
 
 ```
-python skills/simwright/scripts/sw.py new village --kind agents
-python skills/simwright/scripts/sw.py check village/trust.json
+git clone https://github.com/m4bwav/simwright
+python simwright/skills/simwright/scripts/sw.py new village --kind agents
+python simwright/skills/simwright/scripts/sw.py check village/trust.json
 ```
 
-`new` writes `model.py` and `trust.json`. `check` runs the model under every check that `trust.json` declares and writes `report.md`, which also lists the checks that did not run.
+Below, `sw.py` stands for `python` with that path. `new` writes `model.py` and `trust.json`. `check` runs the model under every check that `trust.json` declares and writes `report.md`, which also lists the checks that did not run.
+
+## Check a program you already have
+
+"How many hens do we need so that we never run out of eggs?" A program that plays through one year for each number of hens answers that by luck. It needs two changes: it takes a random seed and the option from the command line, and the last line it prints is JSON. Here `2` is the seed and `7` the number of hens:
+
+```
+node hens.js 2 7
+{"hens":7,"empty_days":0,"fewest_eggs":3}
+```
+
+Next to it goes a `trust.json`:
+
+```json
+{
+  "question": "How many hens do we need so that we never run out of eggs?",
+  "run": "node hens.js {seed} {arm}",
+  "arms": [6, 7, 8, 9],
+  "metric": "hens",
+  "better": "lower",
+  "holds": "empty_days == 0",
+  "steps": "a day is a real day here"
+}
+```
+
+`sw.py check trust.json` plays 30 years or more for each option in `arms`. Among those that meet the rule in `holds`, the lowest `metric` wins. Leave `holds` out when nothing has to be met, as in "which price earns the most?"
+
+```
+- Best: 8; judged by hens among the options that meet the claim
+- 6: hens 6; "empty_days == 0" in 10% of runs (3% to 26%), needs 95%
+- 7: hens 7; "empty_days == 0" in 83% of runs (66% to 93%), needs 95%
+- 8: hens 8; "empty_days == 0" in 100% of 63 runs (94% to 100%), needs 95%
+- 9: hens 9; "empty_days == 0" in 100% of runs (89% to 100%), needs 95%
+```
+
+The verdict above it is CHECKS INCOMPLETE, because nothing has checked yet that no eggs appear from nowhere. The report names what is missing. Three things to know:
+
+- `steps` says in words that a day is no approximation. A program that cuts time into pieces, such as an hour for a tank that fills all day, takes the piece from the command line too: `"steps": [{"param": "dt", "value": 1.0}]`, with `{dt}` in `run`.
+- The report says `not separable` when luck alone could explain which option comes out best. `sw.py check trust.json --seeds 200` plays more years.
+- JavaScript's `Math.random()` takes no seed. [The page for your own program](https://github.com/m4bwav/simwright/wiki/Your-own-program) has a generator to copy, and shows how to check the balance.
+
+The wiki explains [every key of trust.json](https://github.com/m4bwav/simwright/wiki/The-trust-file), [the report](https://github.com/m4bwav/simwright/wiki/Reading-the-report) and [the error messages](https://github.com/m4bwav/simwright/wiki/Troubleshooting).
 
 ## Commands
 

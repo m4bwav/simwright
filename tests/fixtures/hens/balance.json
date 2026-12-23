@@ -1,0 +1,13 @@
+{
+  "question": "How many hens do we need so that we never run out of eggs?",
+  "run": "node hens.js {seed} {arm}",
+  "arms": [6, 7, 8, 9],
+  "metric": "hens",
+  "better": "lower",
+  "holds": "empty_days == 0",
+  "steps": "a day is a real day here",
+  "trace_args": ["{trace}"],
+  "ledgers": [{"stock": "eggs", "in": ["laid"], "out": ["eaten", "thrown"], "start": 18}],
+  "always": ["eggs >= 0", "eggs <= 40"],
+  "extremes": [{"set": {"arm": 0}, "expect": "empty_days > 300"}]
+}

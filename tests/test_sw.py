@@ -477,6 +477,21 @@ class JavaScript(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("decimal comma", out)
 
+    def test_the_example_in_the_readme(self):
+        """The README shows this trust file and what comes out of it. The wiki goes on from there to the balance."""
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as t:
+            shutil.copytree(FIX / "hens", t, dirs_exist_ok=True)
+            printed = subprocess.run([shutil.which("node"), "hens.js", "2", "7"], cwd=t, capture_output=True, text=True).stdout
+            self.assertIn("node hens.js 2 7\n" + printed, readme)
+            for file, verdict in (("trust", "CHECKS INCOMPLETE"), ("balance", "PASSED THE CHECKS LISTED")):
+                code, out, err = cli("check", pathlib.Path(t, f"{file}.json"))
+                self.assertEqual((code, out.splitlines()[0]), (0, "# " + verdict), out + err)
+                result = out.split("## Result as the model stands\n\n")[1].split("\n\n")[0]
+                self.assertIn(f"```\n{result}\n```", readme)
+        shown = json.loads(readme.split("```json\n")[1].split("```")[0])
+        self.assertEqual(shown, json.loads((FIX / "hens/trust.json").read_text(encoding="utf-8")))
+
 
 class Shape(unittest.TestCase):
     """A trust file of the wrong shape is exit 2 with the reason, never a crash that looks like a failed check."""

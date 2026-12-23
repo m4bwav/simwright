@@ -1,0 +1,9 @@
+{
+  "question": "How many hens do we need so that we never run out of eggs?",
+  "run": "node hens.js {seed} {arm}",
+  "arms": [6, 7, 8, 9],
+  "metric": "hens",
+  "better": "lower",
+  "holds": "empty_days == 0",
+  "steps": "a day is a real day here"
+}

@@ -895,6 +895,81 @@ every setting gives exactly the same output but for cost, which luck never chang
 pick {'arm': 8000}: on 60 fresh seeds cost 1280, holds 98.3% (91% to 100%), needs 95%
 exit 0
 
+### hens-run
+$ node hens/hens.js 2 7
+{"hens":7,"empty_days":0,"fewest_eggs":3}
+exit 0
+
+### hens-check
+$ python sw.py check hens/trust.json
+# CHECKS INCOMPLETE
+
+Question: How many hens do we need so that we never run out of eggs?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| seeds | pass | 30 seeds per arm, and 33 more for arm 8, because what looks best may hold its claim by luck |
+| step | not run | does not apply, says the model's author: a day is a real day here |
+| ledger | not run | no "ledgers": food, money or people may appear from nowhere |
+| always | not run | no "always" row rules (for example store >= 0) |
+| extremes | not run | no "extremes": behaviour at zero or huge inputs is unknown |
+| order | not run | no "order": acting in list order may favour the same agents |
+| known | not run | no "known": never compared with an analytic or published answer |
+
+## Result as the model stands
+
+- Best: 8; judged by hens among the options that meet the claim
+- 6: hens 6; "empty_days == 0" in 10% of runs (3% to 26%), needs 95%
+- 7: hens 7; "empty_days == 0" in 83% of runs (66% to 93%), needs 95%
+- 8: hens 8; "empty_days == 0" in 100% of 63 runs (94% to 100%), needs 95%
+- 9: hens 9; "empty_days == 0" in 100% of runs (89% to 100%), needs 95%
+
+## Assumptions
+
+- none listed: add them to trust.json
+
+162 runs. Files: not hashed; list them under files.
+
+written: <folder>/hens/report.md and report.json
+about 161 runs at 0.048 s each, roughly 0 s, longer if the claim of the best option is close to its limit
+exit 0
+
+### hens-balance
+$ python sw.py check hens/balance.json
+# PASSED THE CHECKS LISTED
+
+Question: How many hens do we need so that we never run out of eggs?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| ledger | pass | every total balances at every row (120 runs traced, 43800 rows) |
+| always | pass | row rules hold |
+| extremes | pass | 1 extreme cases behave |
+| seeds | pass | 30 seeds per arm, and 33 more for arm 8, because what looks best may hold its claim by luck |
+| step | not run | does not apply, says the model's author: a day is a real day here |
+| order | not run | no "order": acting in list order may favour the same agents |
+| known | not run | no "known": never compared with an analytic or published answer |
+
+## Result as the model stands
+
+- Best: 8; judged by hens among the options that meet the claim
+- 6: hens 6; "empty_days == 0" in 10% of runs (3% to 26%), needs 95%
+- 7: hens 7; "empty_days == 0" in 83% of runs (66% to 93%), needs 95%
+- 8: hens 8; "empty_days == 0" in 100% of 63 runs (94% to 100%), needs 95%
+- 9: hens 9; "empty_days == 0" in 100% of runs (89% to 100%), needs 95%
+
+## Assumptions
+
+- none listed: add them to trust.json
+
+294 runs. Files: not hashed; list them under files.
+
+written: <folder>/hens/report.md and report.json
+about 293 runs at 0.047 s each, roughly 1 s, longer if the claim of the best option is close to its limit
+exit 0
+
 ### sweep-lucky
 $ python sw.py sweep flows/trust.json --set harvest=0.5,0.51,0.52,0.53,0.54,0.55,0.56 --largest harvest
 {'harvest': 0.5}  fish 379.2 (sd 25, worst 330.4)  holds 100%

@@ -141,3 +141,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261223-3, `test_a_price_does_not_show_that_an_option_is_used`, `test_options_that_differ_by_a_price_only`. The first repair still passed a lake whose licence was added up day by day: the step moved it by 1e-13. The second one doubted an honest medicine model, in which every level is in proportion to the dose (`test_a_price_added_up_day_by_day_does_not_show_it_either`)
 - Scope: skill
 - Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-23
+
+### L-018 · 2026-12-23 · A newcomer copies the example, and with it what the model does not need
+- Trigger: a session with the README alone had a sound daily model of hens and eggs. The only example of `trust.json` it could find was the template with people in it, so it cut the day into smaller steps as well, and the step check failed on eggs eaten in fractions
+- Hypothesis: an example is read as a list of requirements
+- Rule: show the least that a program must have before the template that has everything, and say when a part is not needed (`"steps": "a day is a real day here"`)
+- Evidence: README.md, "Check a program you already have"; the runs in ai-docs/notes/first-use.md; `test_the_example_in_the_readme`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
