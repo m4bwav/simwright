@@ -662,6 +662,8 @@ class Untested(unittest.TestCase):
         code, _, out = self.go(body, run, params=people, metric="alive", holds="alive < people")
         self.assertEqual(code, 0, out)
         self.assertIn("read from the settings: people", out)
+        _, rep, out = self.go("print(json.dumps({'cost':2*float(sys.argv[2])}))", "{seed} {arm}", arms=[1, 2], params=people, metric="cost", holds="cost < people", seeds=2)
+        self.assertNotIn("options", rep["not_run"], "that the limit is the same for both says nothing")
 
     def test_what_never_reaches_the_model_is_refused(self):
         self.refused("{arm}", self.ANY, "{seed}", arms=["A", "B"])
@@ -1284,6 +1286,90 @@ class Comparing(unittest.TestCase):
         for start, tried in ((7, [7, 1]), (14, [14, 7, 2]), (30, [30, 15, 6]), (4, [4, 2, 1]), (2, [2, 1]), (1, None), (7.5, None), (2_000_003, None)):
             got, rep, out = self.go(lambda r, seed, now: {"x": (300 if start % now["dt"] == 0 else 100) + r.gauss(0, 5)}, steps=[{"param": "dt", "value": start, "whole": True}])
             self.assertEqual((got, rep and rep["checks"]["step"]["steps"][0]["tried"]), (0, tried) if tried else (2, {}), out)
+
+    def test_a_price_does_not_show_that_an_option_is_used(self):
+        """It is worked out from the option, so a model that ignores the option prints it too."""
+        def check(prints, twins, **spec):
+            """prints(option, luck, dt): the luck of a seed is the same for every option."""
+            spec = {"arms": [200, 300, 400], "better": "lower", "holds": "ok == 1", "steps": "no step", **spec}
+            _, rep, out = self.go(lambda r, seed, now: prints(now["arm"], random.Random(seed).uniform(.5, .9), now.get("dt", 1)),
+                                  **{k: v for k, v in spec.items() if v})
+            self.assertEqual(rep["result"]["twins"], twins, out)
+            self.assertEqual("options" in rep["not_run"], len(twins) == 2, "no option can be told from another")
+            self.assertEqual(out.count("gives exactly the same output as"), len(twins) % 2, "a pair is named once, and not beside that row")
+            self.assertNotIn("the same amount", out)
+            return rep["verdict"], rep["not_run"].get("options"), out
+        every = {"300": 200, "400": 200}
+        verdict, says, _ = check(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": 300 * luck, "lined": a == 200}, every)
+        self.assertEqual(verdict, "CHECKS INCOMPLETE")
+        self.assertRegex(says, "the same output in every run but for lined, x, which luck never changes, .* print another number that it should")
+        self.assertEqual(check(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": a * luck}, {})[0], "PASSED THE CHECKS LISTED")
+        check(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": 300 * luck}, every, holds="ok == 1 and x < 900")
+        check(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1}, every)
+        check(lambda a, luck, dt: {"x": 1.5 * a, "alive": 20}, every, holds="alive == 20")
+        verdict, _, out = check(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": max(a, 300) * luck}, {"300": 200})
+        self.assertEqual(verdict, "PASSED THE CHECKS LISTED", "one of three is ignored")
+        self.assertIn("- 300 gives exactly the same output as 200 in every run but for x, which luck never changes: the model may ignore", out)
+        _, _, out = check(lambda a, luck, dt: {"x": max(a, 300) * luck * dt}, {"300": 200}, holds=None, steps=self.DT)
+        self.assertIn("## Result at the smaller step", out)
+        # what the question asks for shows it, although luck never changes it
+        check(lambda a, luck, dt: {"x": 1.5 * a, "ok": a > 200, "rain": luck}, {"400": 300})
+        check(lambda a, luck, dt: {"x": 900 / a, "rain": luck}, {}, holds=None)
+        check(lambda a, luck, dt: {"x": 900 / a}, {}, holds="x < 9")
+        check(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": a * luck}, {}, seeds=1)  # one seed does not tell what luck changes
+        # without luck a smaller step can show it, and without a step nothing can. That the model prints the step is no help
+        for steps, twins in ((self.DT, every), ("no step", {})):
+            check(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": 120 - 5 * dt}, twins, steps=steps, seeds="no randomness")
+        check(lambda a, luck, dt: {"x": 900 / a, "ok": 1, "minutes": 60 * dt}, {}, steps=[{**self.DT[0], "same_ok": "flows are constant"}], seeds="no randomness")
+
+    def test_a_price_added_up_day_by_day_does_not_show_it_either(self):
+        """A smaller step changes it by rounding dust, or by one step more, and luck by dust where a run goes from event to event."""
+        def twins(prints, arms=(200, 300, 400), **spec):
+            _, rep, out = self.go(lambda r, seed, now: prints(now["arm"], random.Random(seed).random(), now["dt"]),
+                                  **{"arms": list(arms), "better": "lower", "holds": "ok == 1", "steps": self.DT, **spec})
+            return rep["result"]["twins"], out
+        for more in (1e-13, 0.0008):
+            for arms in ((200, 300, 400), (0, 300, 400)):
+                got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + more * dt), "ok": 1, "low": 300 * luck - dt}, arms)
+                self.assertEqual(got, {"300": arms[0], "400": arms[0]}, out)
+            for less in (1, 0):  # without luck, another number has to change with the step, or nothing says that this one is a price
+                got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + more * dt), "ok": 1, "low": 300 - less * dt}, seeds="no randomness")
+                self.assertEqual(got, {"300": 200, "400": 200} if less else {}, out)
+        got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + 1e-13 * luck), "ok": 1, "low": 300 * luck - dt})
+        self.assertEqual(got, {"300": 200, "400": 200}, out)
+        self.assertIn("output in every run but for x, which luck never changes", out)
+        for digits in (2, 0):  # money is rounded, so the shares are not quite the same
+            got, out = twins(lambda a, luck, dt: {"x": round(7.31 * a * (1 + 0.0008 * dt), digits), "ok": 1, "low": 300 * luck - dt})
+            self.assertEqual(got, {"300": 200, "400": 200}, out)
+        # What is left of three doses changes by the same share too. Without luck, a claim about it says that it is no price.
+        for seeds, holds, same in (("no randomness", "x < 500", False), ("no randomness", "ok == 1", True), (30, "ok == 1 and x < 500", True)):
+            got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 - 0.02 * dt), "ok": 1, "peak_hour": 2 + dt, "rain": luck * (seeds == 30)},
+                             seeds=seeds, holds=holds)
+            self.assertEqual(got, {"300": 200, "400": 200} if same else {}, out)
+        # results: the step changes them by another share for each option, or only for one
+        self.assertEqual(twins(lambda a, luck, dt: {"x": a * (3 - a * dt / 4000), "ok": 1, "rain": luck})[0], {})
+        got, out = twins(lambda a, luck, dt: {"x": max(0, 350 - a) * (1 + 1e-13 * dt), "ok": 1, "rain": 80 + 1e-11 * dt}, seeds="no randomness")
+        self.assertEqual((got, "| options |" in out), ({}, False), "constant flows are exact at every step size")
+        # tanks with a fine step, a finer one and a coarse one, and one in whole litres; nothing else that is printed shows the option
+        for low in (lambda a, dt: a - 100 - 1e-4 * dt, lambda a, dt: (a - 100) * (1 + 1e-11 * a * dt), lambda a, dt: a - 100 - dt, lambda a, dt: round(20 * a - 3800 - 3 * dt)):
+            got, out = twins(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": low(a, dt), "rain": 80 + dt}, seeds="no randomness")
+            self.assertEqual(got, {}, out)
+        self.assertEqual(twins(lambda a, luck, dt: {"x": 900 * (a > 0), "ok": 1, "spoiled": (a == 0) * (40 - 3 * dt), "rain": luck}, (0, 1))[0], {})
+        self.assertEqual(twins(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "rain": luck, "late": (a == 300) * (9 + dt)})[0], {"400": 200})
+
+    def test_options_that_differ_by_a_price_only(self):
+        """Income less the price: the model may ignore the option all the same. A larger stock at the start looks like that too, so it is only said."""
+        for income, said in ((lambda a, luck: 900 * luck, "- 300, 400 and 200 differ in x by"), (lambda a, luck: 3 * a * luck, ""),
+                             (lambda a, luck: 3 * min(a, 300) * luck, "- 400 and 300 differ in x by"), (lambda a, luck: {200: 0, 300: 900 * luck, 400: 900}[a], "")):
+            _, rep, out = self.go(lambda r, seed, now: {"x": income(now["arm"], random.Random(seed).random()) - 1.5 * now["arm"]},
+                                  arms=[200, 300, 400], steps="no step")
+            self.assertEqual((rep["verdict"], rep["result"]["twins"]), ("PASSED THE CHECKS LISTED", {}), out)
+            self.assertEqual(out.count("by the same amount in every run"), int(bool(said)), out)
+            self.assertIn(said, out)
+        for grid, said in (("k=1,2,3", 1), ("k=1", 0)):
+            out = self.sweep(lambda r, seed, now: {"x": 1.5 * now["k"] + 1e-13 * seed, "ok": 1, "low": random.Random(seed).random()}, "--set", grid, holds="ok == 1")
+            for words in ("every setting gives exactly the same output", "output but for x, which luck never changes, so none of them may be wired"):
+                self.assertEqual(out.count(words), said, out)
 
     def test_how_often_a_check_is_wrong(self):
         """`python tests/rates.py` measures every case with more runs."""

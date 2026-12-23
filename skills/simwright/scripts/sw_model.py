@@ -1,4 +1,4 @@
-"""The model that sw.py checks: how it is started, what it prints, and the rules over its numbers. Nothing to run here."""
+"""The model that sw.py checks: how it is started, what it prints, and the rules over its numbers."""
 import ast
 import contextlib
 import functools
@@ -41,7 +41,7 @@ parse = functools.lru_cache(maxsize=None)(lambda text: ast.parse(text, mode="eva
 
 
 def evaluate(text, names, size=0.0, rest=1.0):
-    """Arithmetic and comparisons over names; nothing else is allowed. >=, <=, == and != take two numbers for equal when only rounding
+    """Arithmetic and comparisons over names. >=, <=, == and != take two numbers for equal when only rounding
     dust is between them, measured by the largest number the rule names, now or before (`size`). Beside a zero, numbers that never
     were more than dust of the others (`rest`) are dust too: unmet >= 0, where unmet = need - eaten."""
     def go(n):
@@ -99,8 +99,8 @@ def printed(x):
         return x
 
 
-def alike(x, y, changed, spec, rule="", but=(), step=False):
-    """Do two lists of runs give the same output? Many models print their settings back, so a number that goes from a setting's
+def differing(x, y, changed, spec, rule="", but=(), step=False):
+    """The numbers in which two lists of runs differ. Many models print their settings back, so a number that goes from a setting's
     old value to its new one (the pairs in `changed`) does not count, unless the metric or a rule asks for it. Nor does a `step`
     in another unit: minutes for hours, or steps a day."""
     asked = {spec["metric"], *names_in(spec.get("holds")), *names_in(rule)}
@@ -108,7 +108,7 @@ def alike(x, y, changed, spec, rule="", but=(), step=False):
 
     def echo(p, q):
         return (p, q) in changed or step and p and q and any(math.isclose(p * a, q * b, rel_tol=0.01) for old, new in changed for a, b in ((new, old), (old, new)))
-    return all(p.get(k) == q.get(k) or k in but or k not in asked and echo(p.get(k), q.get(k)) for p, q in zip(x, y) for k in {*p, *q})
+    return {k for p, q in zip(x, y) for k in {*p, *q} if p.get(k) != q.get(k) and k not in but and (k in asked or not echo(p.get(k), q.get(k)))}
 
 
 # ---------- running the model ----------
@@ -151,7 +151,7 @@ def tie(job, *limits):
 
 
 def stop(pid, job):
-    """Stop a run and everything it started: a child left alive would hold the pipe open, and sw.py with it."""
+    """Stop a run and everything it started: a child left alive would hold the pipe open."""
     if os.name == "nt":
         return KERNEL.TerminateJobObject(job, 1) or subprocess.run(["taskkill", "/T", "/F", "/PID", str(pid)], capture_output=True)
     family, rows = {pid}, []  # its group, which a child stays in when its parent ends, and what went to another group, as `timeout` does
@@ -165,8 +165,8 @@ def stop(pid, job):
 
 
 def start(parts, folder, limit):
-    """Run a command to its end, or stop all of it at the limit. What outlives a run that ends by itself may serve others, as a build
-    server does, so it lives on."""
+    """Run a command to its end, or stop all of it at the limit. What outlives a run that ends by itself
+    lives on: it may be a build server."""
     nt, job, guard = os.name == "nt", None, None
     p = subprocess.Popen(parts, cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8",
                          errors="replace", start_new_session=True, creationflags=4 * nt)  # 4: asleep until it is in its job, or a child could be born outside
@@ -195,7 +195,7 @@ def start(parts, folder, limit):
 
 
 def stamps(folder):
-    """When the files near the trust file last changed, and the folders they are in."""
+    """When the files and folders near the trust file last changed."""
     out = {}
     for f in [folder, *folder.glob("*"), *folder.glob("*/*")]:
         with contextlib.suppress(OSError):
@@ -211,7 +211,7 @@ class Model:
         self.base = dict(spec.get("params", {}))
         self.asks = [spec["metric"]], [spec["holds"]] if spec.get("holds") else []
         self.nulls, self.settings, self.lock = Counter(), set(), threading.Lock()
-        self.runs, self.lucky = 0, False  # has another seed ever changed anything?
+        self.runs, self.moved, self.real = 0, set(), set()  # the printed numbers that another seed has changed in any run, and by more than dust
         for s in spec.get("steps") or []:
             if self.base.setdefault(s["param"], s["value"]) != s["value"]:
                 raise Bad(f"step '{s['param']}' is {s['value']} under \"steps\" but {self.base[s['param']]} under \"params\"; leave it out of params")
@@ -298,8 +298,9 @@ class Model:
             got = list(ex.map(lambda j: self.run(j[0], j[1], over=over, asks=asks), jobs))
         out = {a: [g for (b, _), g in zip(jobs, got) if b == a] for a in arms}
         for a, rows in out.items():
-            other = [r for r, s in zip(rows, use) if not alike(rows, [r], [(use[0], s)], self.spec)]
-            self.lucky |= bool(other)
-            if self.fixed and other:
-                raise Bad(f"\"seeds\" says why there is no randomness ({self.spec['seeds']}), but {label(a)}two runs give different results: {rows[0]} and {other[0]}")
+            moved = set().union(*(differing(rows, [r], [(use[0], s)], self.spec) for r, s in zip(rows, use)))
+            self.moved |= moved
+            self.real |= {k for k in moved if len({f"{r.get(k, 0):.9g}" for r in rows}) > 1}
+            if self.fixed and moved:
+                raise Bad(f"\"seeds\" says why there is no randomness ({self.spec['seeds']}), but {label(a)}two runs give different results: {rows[0]} and {rows[1]}")
         return {a: rows[:1] * len(seeds) for a, rows in out.items()} if self.fixed else out
