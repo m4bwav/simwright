@@ -4,6 +4,14 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261223-2 · 2026-12-23 · Unreleased: a yes or no that never changes is no fault
+- because: own measurements; L-006, L-016
+- files: scripts/sw.py (`only_yes_or_no`, `run_checks`, `IDLE`), scripts/sw_model.py (`printed`, `alike`), references/method.md (trust.json), tests
+- A seed brings the same winter at every step size, so whether the bees live through it seldom depends on the step. A model that prints only that, as 0 or 1, gave the same output at all three sizes in 44 to 83 of 100 honest checks. Each time the report said FAIL, "the setting may not be wired into the model", and the only way out it named was to write down why the step changes nothing. Now the rows `step` and `seeds` say "cannot tell" when all that is printed is a yes or no (0 or 1, 0 or 100), and the verdict is CHECKS INCOMPLETE. They ask for a number that the step and the seed do change, such as the honey that is left. With it the honest model passes, and one that ignores its step fails.
+- Wherever a setting changes nothing, the report now asks for such a number first: at a step, in another order, in an extreme. A count that is the same in every run, such as "20 of 20 live", still fails, with that advice.
+- A model that ignores its options passed when `trust.json` has them as text ("8000") and the model prints them back as numbers (8000). The report now says that every option gives the same output, as it always did for options written as numbers.
+- For the wiki: Reading-the-report (one more reason for "cannot tell"), The-trust-file (When a setting changes nothing), Troubleshooting (every run gives exactly the same output).
+
 ### C-20261223-1 · 2026-12-23 · 0.3.0: about a claim, the report says only what its runs show
 - because: C-20261222-9, tried on other models; L-015
 - files: scripts/sw.py (`yardstick`, `verdict`, `tried_further`, `run_checks`, `cmd_check`), references/method.md (What counts as a difference), tests

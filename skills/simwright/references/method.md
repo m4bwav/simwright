@@ -41,9 +41,9 @@ A smaller step should settle: the report shows three sizes. If the smallest stil
 | `workers` | how many runs go at the same time; 1 by itself when the model writes a file in its own folder. Set 1 when runs share a file elsewhere, or a port |
 | `assumptions`, `files` | printed in the report; hashed |
 
-A setting that changes no output may not be wired into the model. The step and the seed then fail, because the numbers in the report rest on them. An extreme, another order or a set of options that changes nothing is listed as not run, like a total that never moves, and the verdict is CHECKS INCOMPLETE. A number that only repeats a setting, such as `"seed": 5` or the step in minutes, is no output.
+A setting that changes no output may not be wired into the model. The step and the seed then fail: the report rests on them. A bare yes or no (0 or 1, 0 or 100) cannot tell: print a number they change, such as the lowest stock. Extremes, orders or options that change nothing count as not run, like a total that never moves. A number that only repeats a setting (`"seed": 5`, the step in minutes) is no output.
 
-`SW sweep` varies any name in `run` except `seed` and `trace`. `--set quota=10,20 --set boats=1,2` tries every pair, and `--set arm=A,B` tries the options; otherwise it runs the first option only, or the one named with `--arm`. `--largest` and `--smallest` need a `holds` rule and number values.
+`SW sweep` varies any name in `run` except `seed` and `trace`. `--set quota=10,20 --set boats=1,2` tries every pair, `--set arm=A,B` the options; otherwise it runs the first option, or the one named with `--arm`. `--largest` and `--smallest` need a `holds` rule and number values.
 
 ## What counts as a difference
 
@@ -88,6 +88,6 @@ When the runs and seeds you need no longer finish in the time you have (give the
 - SALib 1.6.0 (Sobol indices with intervals; MIT)
 - Rapier (rigid bodies; Apache-2.0; same result on every platform only with its feature switched on)
 
-`SW check` works with all of them.
+`SW check` works with all.
 
 Sources: [../RESEARCH.md](../RESEARCH.md).

@@ -49,10 +49,10 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-006 · 2026-12-22 · A model that prints its settings back looks as if it used them
 - Trigger: a shop model that ignored its seed, its step and its number of mechanics passed every check, because its output repeated all three
 - Hypothesis: "did anything change" was asked of the whole output, and an echo always changes
-- Rule: before two outputs count as different, leave out numbers that only repeat the setting that was changed; try every new check on a model that prints its settings
-- Evidence: C-20261222-1, `test_a_setting_printed_back_is_no_output`, `test_a_seed_column_in_the_trace_is_no_luck`
+- Rule: before two outputs count as different, leave out numbers that only repeat the setting that was changed; try every new check on a model that prints its settings, in the same unit and in another, and with the setting written as text
+- Evidence: C-20261222-1, C-20261223-2 (options as text), `test_a_setting_printed_back_is_no_output`, `test_a_seed_column_in_the_trace_is_no_luck`, `test_options_with_one_output_are_named`
 - Scope: skill
-- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-22
+- Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-23
 
 ### L-007 · 2026-12-22 · Runs that share a folder mix their numbers, often without an error
 - Trigger: an honest model that writes its settings to a file with a fixed name gave a yield of 107.7 instead of 99.6; by chance the check failed, crashed or could have passed
@@ -123,5 +123,13 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Hypothesis: the measurements counted how often the best option is a wrong one, not how often a sentence of the report is false. Their options each had luck of their own, while real options run on the same seeds, so a bad seed is bad for all
 - Rule: for every sentence that the report states as a fact, count how often it is false for honest models, with options that share their luck as well. Where luck can explain the numbers, say what more seeds may show
 - Evidence: C-20261223-1, `test_what_is_said_about_the_claim_is_true`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-016 · 2026-12-23 · "Nothing changed" means little when the output can hardly change
+- Trigger: an honest yes/no model failed its step check as "not wired in", in 7 of 100 checks with new luck at every step and in 8 or 9 of 10 with the luck of each seed kept
+- Hypothesis: the rule was made for numbers with many digits, where the same output in 90 runs cannot be chance
+- Rule: before a check calls "no change" a fault, count how often an honest model shows none. When that is often, say "cannot tell" and name what to print. Measure with the luck of each seed kept, as models are told to do it
+- Evidence: C-20261223-2, `test_a_yes_or_no_that_never_changes`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
