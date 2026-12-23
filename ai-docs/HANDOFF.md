@@ -1,7 +1,7 @@
 # simwright handoff
 
 Status: 0.2.0 is public (2026-12-22): fewer wrong verdicts in both directions, see the [changelog](../skills/simwright/CHANGELOG.md).
-Next work: `check` with several options can still name a best one whose claim holds only by luck. It judges each option on the seeds that chose it, which `sweep` no longer does. Then the cases with and without the skill, which have not been run since 0.1.0.
+Next work: the cases with and without the skill, which have not been run since 0.1.0.
 
 - Before relying on "passes its tests", rerun `python -m unittest discover -s tests` (up to two minutes).
 - How results are compared was measured, not guessed: `python tests/rates.py` (three minutes) tells how often a check is wrong about models whose truth is known, `--sizes` which change it finds, `--script` compares with another `sw.py`. Run it before and after a change to a limit or a ranking.

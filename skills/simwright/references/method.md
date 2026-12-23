@@ -43,19 +43,19 @@ A smaller step should settle: the report shows three sizes. If the smallest stil
 
 A setting that changes no output may not be wired into the model. The step and the seed then fail, because the numbers in the report rest on them. An extreme, another order or a set of options that changes nothing is listed as not run, like a total that never moves, and the verdict is CHECKS INCOMPLETE. A number that only repeats a setting, such as `"seed": 5` or the step in minutes, is no output.
 
-`SW sweep` varies any name in `run` except `seed` and `trace`, which the tool fills in. `--set quota=10,20 --set boats=1,2` tries every pair, and `--set arm=A,B` tries the options; otherwise it runs the first option only, or the one named with `--arm`. `--largest` and `--smallest` need a `holds` rule and number values.
+`SW sweep` varies any name in `run` except `seed` and `trace`. `--set quota=10,20 --set boats=1,2` tries every pair, and `--set arm=A,B` tries the options; otherwise it runs the first option only, or the one named with `--arm`. `--largest` and `--smallest` need a `holds` rule and number values.
 
 ## What counts as a difference
 
-Runs are compared seed by seed: means, leads, claims and the spread. A change counts when it exceeds the tolerance and luck explains it in fewer than 2 of 100 whole checks. With 30 seeds this finds, nine times in ten, a mean that moves by the spread between runs, a claim that falls from all runs to 79% or a spread that shrinks by 60%; with 100, about half as much. The step line says what would not show.
+Runs are compared seed by seed: means, leads, claims and the spread. A change counts when it exceeds the tolerance and luck explains it in fewer than 2 of 100 whole checks. With 30 seeds this finds, nine times in ten, a mean that moves by the spread between runs, a claim that falls from all runs to 79% or a spread that shrinks by 60%; with 100, about half as much.
 
-"Cannot tell" asks for more seeds: a single number differs too much between runs, or a claim crosses `need` by no more than luck. An option is "not separable" from the best when luck explains the lead, or when more than half of it is gone at a smaller step or in another order.
+"Cannot tell" asks for more seeds: a single number differs too much between runs, or a claim crosses `need` by no more than luck. An option is "not separable" from the best when luck explains the lead, or when more than half of it is gone at a smaller step or in another order. What looks best may hold its claim by luck, so `check` tries it on further seeds.
 
 ## Another language
 
 `run` starts in the folder of `trust.json`, and its program is looked for there before the PATH: `node model.mjs --seed {seed}`, `bin/model.exe --seed {seed}`, `dotnet run model.cs -- --seed {seed}`. A script needs its interpreter in front. Tested: JavaScript, C#, Perl, PowerShell.
 
-- Build a compiled model first and name the built file: 159 runs took 3 s, not 14 s.
+- Build a compiled model first and name the built file: it starts faster.
 - JSON has no NaN, so JavaScript prints `null`. The check stops when a number it needs is null: the metric and the names in `holds`, or in the runs of an `extremes` or `known` case only what that case tests. Any other null may mean "none", such as the day of the first death when nobody died, and the report counts it.
 - Trace numbers need a decimal point and every digit. For a `float` that is `x.ToString("G9", CultureInfo.InvariantCulture)` in C#, `setprecision(9)` in C++.
 - `Math.random()` takes no seed. Put a seeded generator in the copy.
