@@ -3,7 +3,7 @@ name: simwright
 description: "Load before running, trusting or writing a simulation of something that changes over time: a settlement, bakery, ecosystem, epidemic, queue, factory or economy model. Its sw.py checks whether the answer holds (smaller time step, food or money balance, many seeds, extremes, known answers) and starts new models with those checks. Use on 'which plan does my model favour', 'why do my settlers die, is that real or is the simulation off', 'simulate X over a year', 'write an agent-based model', 'largest sustainable quota', 'refresh simwright'. Not for game balance or fun (ludowright), maps (procwright), one-shot ranges or data fitting (datawright), or ML experiments (mlwright)."
 license: MIT
 metadata:
-  version: "0.3.0"
+  version: "0.4.0"
 ---
 
 # simwright

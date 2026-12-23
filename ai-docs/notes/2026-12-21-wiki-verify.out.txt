@@ -50,7 +50,7 @@ Question: Do 20 people with 8 plots still have 15 or more alive after 200 days?
 189 runs. Files: {'model.py': '8acf37fcadc1964d'}.
 
 written: <folder>/agents/report.md and report.json
-about 188 runs at 0.14 s each, roughly 2 s
+about 188 runs at 0.18 s each, roughly 2 s
 exit 0
 
 ### new-flows
@@ -95,7 +95,7 @@ Question: Are more than 300 fish left after 60 years when a quarter is caught ea
 159 runs. Files: {'model.py': '5531740a884737f2'}.
 
 written: <folder>/flows/report.md and report.json
-about 158 runs at 0.071 s each, roughly 1 s
+about 158 runs at 0.093 s each, roughly 1 s
 exit 0
 
 ### new-events
@@ -226,7 +226,7 @@ Question: How many of 12 settlers live through 112 days with one farm?
 63 runs. Files: not hashed; list them under files.
 
 written: <folder>/report.md and report.json
-about 62 runs at 0.084 s each, roughly 0 s
+about 62 runs at 0.09 s each, roughly 0 s
 exit 1
 
 ### sweep
@@ -324,7 +324,7 @@ Question: Are more than 300 fish left after 60 years when a quarter is caught ea
 159 runs. Files: {'model.mjs': 'f8a52993ba02dc74'}.
 
 written: <folder>/js/report.md and report.json
-about 158 runs at 0.051 s each, roughly 1 s
+about 158 runs at 0.07 s each, roughly 1 s
 exit 0
 
 ### err-null
@@ -334,7 +334,7 @@ exit 2
 
 ### err-comma
 $ python sw.py check js/comma.json
-about 158 runs at 0.063 s each, roughly 1 s
+about 158 runs at 0.07 s each, roughly 1 s
 sw.py: trace row 1 has more values than the header has names. A decimal comma does that: write 1.5, not 1,5
 exit 2
 
@@ -410,7 +410,7 @@ Question: Are more than 300 fish left after 60 years when a quarter is caught ea
 123 runs. Files: {'model.py': '5531740a884737f2'}.
 
 written: faults/bigstep/report.md and report.json
-about 122 runs at 0.073 s each, roughly 1 s
+about 122 runs at 0.1 s each, roughly 1 s
 exit 1
 
 ### cannot-tell
@@ -471,15 +471,15 @@ Question: Are more than 300 fish left after 60 years when a quarter is caught ea
 
 ## Result as the model stands
 
-- fish 687.9 ± 7.1 (95%), worst 10% at or below 657.4, range 637.1 to 739.3; "fish > 300" in 100% of runs (89% to 100%), needs 95%
+- fish 685.4 ± 7.7 (95%), worst 10% at or below 652.2, range 646.9 to 716.9; "fish > 300" in 100% of runs (89% to 100%), needs 95%
 
 ## fish at each step size
 
 | Step | fish |
 |---|---|
-| dt 0.25 | 687.9 ± 7.1, holds 100% |
-| dt 0.125 | 687.3 ± 5.8, holds 100% |
-| dt 0.0625 | 681.7 ± 6.4, holds 100% |
+| dt 0.25 | 685.4 ± 7.7, holds 100% |
+| dt 0.125 | 691 ± 7.4, holds 100% |
+| dt 0.0625 | 684.5 ± 6.1, holds 100% |
 
 ## Assumptions
 
@@ -489,7 +489,7 @@ Question: Are more than 300 fish left after 60 years when a quarter is caught ea
 159 runs. Files: {'model.mjs': 'f8a52993ba02dc74'}.
 
 written: faults/unseeded/report.md and report.json
-about 158 runs at 0.049 s each, roughly 1 s
+about 158 runs at 0.086 s each, roughly 1 s
 exit 1
 
 ### fail-deaf
@@ -501,7 +501,7 @@ Question: q
 | Check | Result | What it says |
 |---|---|---|
 | repeat | pass | same seed, same result |
-| step | **FAIL** | UNRELIABLE at this step: dt 1 to 0.25: every run gives exactly the same output, so the setting may not be wired into the model. If it should change nothing, say why in "same_ok" |
+| step | **FAIL** | UNRELIABLE at this step: dt 1 to 0.25: every run gives exactly the same output, so the setting may not be wired into the model. If it is, print a number that it should change, or say why it changes nothing in "same_ok" |
 | seeds | pass | 30 seeds per arm |
 | ledger | not run | does not apply, says the model's author: no stock is kept |
 | always | not run | no "always" row rules (for example store >= 0) |
@@ -528,7 +528,7 @@ Question: q
 93 runs. Files: not hashed; list them under files.
 
 written: faults/deaf/report.md and report.json
-about 92 runs at 0.057 s each, roughly 0 s
+about 92 runs at 0.053 s each, roughly 0 s
 exit 1
 
 ### one-at-a-time
@@ -560,7 +560,7 @@ Question: q
 
 written: faults/notes/report.md and report.json
 runs go one at a time, because the model writes notes.txt in its own folder; if they may share it, set "workers": 22
-about 32 runs at 0.056 s each, roughly 2 s
+about 32 runs at 0.053 s each, roughly 2 s
 exit 0
 
 ### err-unwired
@@ -575,7 +575,7 @@ exit 2
 
 ### err-crash
 $ python sw.py check faults/crash.json --out faults/crash
-about 32 runs at 0.052 s each, roughly 0 s
+about 32 runs at 0.064 s each, roughly 0 s
 sw.py: the model stopped with exit code 1: python crash.py 3
 no such village
 
@@ -621,7 +621,7 @@ Question: Which is the cheapest tank that is never empty in 95 of 100 seasons?
 356 runs. Files: not hashed; list them under files.
 
 written: tank/tanks/report.md and report.json
-about 303 runs at 0.09 s each, roughly 2 s, longer if the claim of the best option is close to its limit
+about 303 runs at 0.11 s each, roughly 2 s, longer if the claim of the best option is close to its limit
 exit 0
 
 ### tank-near
@@ -662,7 +662,7 @@ Question: Which is the cheapest tank that is never empty in 95 of 100 seasons?
 271 runs. Files: not hashed; list them under files.
 
 written: tank/near/report.md and report.json
-about 203 runs at 0.075 s each, roughly 1 s, longer if the claim of the best option is close to its limit
+about 203 runs at 0.095 s each, roughly 1 s, longer if the claim of the best option is close to its limit
 exit 0
 
 ### tank-small
@@ -703,7 +703,7 @@ Question: Which is the cheapest tank that is never empty in 95 of 100 seasons?
 185 runs. Files: not hashed; list them under files.
 
 written: tank/small/report.md and report.json
-about 203 runs at 0.069 s each, roughly 1 s, longer if the claim of the best option is close to its limit
+about 203 runs at 0.08 s each, roughly 1 s, longer if the claim of the best option is close to its limit
 exit 0
 
 ### tank-years
@@ -736,7 +736,7 @@ Question: Which is the cheapest tank that is never empty in 95 of 100 seasons?
 84 runs. Files: not hashed; list them under files.
 
 written: tank/years/report.md and report.json
-about 83 runs at 0.048 s each, roughly 0 s, longer if the claim of the best option is close to its limit
+about 83 runs at 0.054 s each, roughly 0 s, longer if the claim of the best option is close to its limit
 exit 0
 
 ### tank-years90
@@ -769,7 +769,7 @@ Question: Which is the cheapest tank that is never empty in 95 of 100 seasons?
 65 runs. Files: not hashed; list them under files.
 
 written: tank/years90/report.md and report.json
-about 64 runs at 0.047 s each, roughly 0 s, longer if the claim of the best option is close to its limit
+about 64 runs at 0.046 s each, roughly 0 s, longer if the claim of the best option is close to its limit
 exit 0
 
 ### tank-near-300
@@ -810,7 +810,89 @@ Question: Which is the cheapest tank that is never empty in 95 of 100 seasons?
 1805 runs. Files: not hashed; list them under files.
 
 written: tank/near/report.md and report.json
-about 1804 runs at 0.07 s each, roughly 9 s, longer if the claim of the best option is close to its limit
+about 1804 runs at 0.078 s each, roughly 10 s, longer if the claim of the best option is close to its limit
+exit 0
+
+### tank-ignored
+$ python sw.py check tank/ignored.json --out tank/ignored
+# CHECKS INCOMPLETE
+
+Question: Which is the cheapest tank that is never empty in 95 of 100 seasons?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| seeds | pass | 30 seeds per arm, and 27 more for arm 8000, because what looks best may hold its claim by luck; cost is the same with every seed (what changes: left) |
+| step | not run | does not apply, says the model's author: rain and use are spread evenly over the day |
+| ledger | not run | no "ledgers": food, money or people may appear from nowhere |
+| always | not run | no "always" row rules (for example store >= 0) |
+| extremes | not run | no "extremes": behaviour at zero or huge inputs is unknown |
+| order | not run | no "order": acting in list order may favour the same agents |
+| known | not run | no "known": never compared with an analytic or published answer |
+| options | cannot tell | tested nothing: every option gives exactly the same output in every run but for cost, which luck never changes, so the option may not be wired into the model. If it is, print another number that it should change, such as the lowest stock |
+
+## Result as the model stands
+
+- Best: 8000; judged by cost among the options that meet the claim
+- 8000: cost 1280; "empty_days == 0" in 100% of 57 runs (94% to 100%), needs 95%
+- 9000: cost 1390; "empty_days == 0" in 100% of runs (89% to 100%), needs 95%
+- 10000: cost 1500; "empty_days == 0" in 100% of runs (89% to 100%), needs 95%
+
+## Assumptions
+
+- none listed: add them to trust.json
+
+124 runs. Files: not hashed; list them under files.
+
+written: tank/ignored/report.md and report.json
+about 123 runs at 0.089 s each, roughly 0 s, longer if the claim of the best option is close to its limit
+exit 0
+
+### tank-lasted
+$ python sw.py check tank/lasted.json --out tank/lasted
+# CHECKS INCOMPLETE
+
+Question: Does a tank of 10000 litres last the season?
+
+| Check | Result | What it says |
+|---|---|---|
+| repeat | pass | same seed, same result |
+| ledger | not run | no "ledgers": food, money or people may appear from nowhere |
+| always | not run | no "always" row rules (for example store >= 0) |
+| extremes | not run | no "extremes": behaviour at zero or huge inputs is unknown |
+| order | not run | no "order": acting in list order may favour the same agents |
+| known | not run | no "known": never compared with an analytic or published answer |
+| step | cannot tell | dt 0.25 to 0.0625: the model prints only 0, 1 or 100, as for a yes or no, and every run gives exactly the same output, so the setting may not be wired into the model. If it is, print a number that it should change, or say why it changes nothing in "same_ok" |
+| seeds | cannot tell | the model prints only 0, 1 or 100, as for a yes or no, and every seed gives exactly the same output. Either {seed} never reaches the generator, or luck changes no number that is printed: then print one that it does change. If the model has no randomness, say so in words: "seeds": "no randomness, because ..." |
+
+## Result as the model stands
+
+- lasted 1
+
+## lasted at each step size
+
+| Step | lasted |
+|---|---|
+| dt 0.25 | 1 |
+| dt 0.125 | 1 |
+| dt 0.0625 | 1 |
+
+## Assumptions
+
+- none listed: add them to trust.json
+
+93 runs. Files: not hashed; list them under files.
+
+written: tank/lasted/report.md and report.json
+about 92 runs at 0.078 s each, roughly 0 s
+exit 0
+
+### sweep-ignored
+$ python sw.py sweep tank/ignored.json --set arm=8000,10000
+{'arm': 8000}  cost 1280 (sd 0, worst 1280)  holds 100%
+{'arm': 10000}  cost 1500 (sd 0, worst 1500)  holds 100%
+every setting gives exactly the same output but for cost, which luck never changes, so none of them may be wired into the model
+pick {'arm': 8000}: on 60 fresh seeds cost 1280, holds 98.3% (91% to 100%), needs 95%
 exit 0
 
 ### sweep-lucky
@@ -1021,7 +1103,7 @@ Question: Are more than 300 fish left after 60 years when a quarter is caught ea
 159 runs. Files: {'model.py': '5531740a884737f2'}.
 
 written: faults/digits/report.md and report.json
-about 158 runs at 0.062 s each, roughly 1 s
+about 158 runs at 0.084 s each, roughly 1 s
 exit 0
 
 ### err-alone
@@ -1058,5 +1140,6 @@ Question: q
 33 runs. Files: not hashed; list them under files.
 
 written: faults/dose/report.md and report.json
-about 32 runs at 0.049 s each, roughly 0 s
+about 32 runs at 0.052 s each, roughly 0 s
 exit 0
+
