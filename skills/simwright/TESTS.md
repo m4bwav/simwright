@@ -8,6 +8,13 @@ Entry shape: `### T-YYYYMMDD-n · date · harness · env · passed/total`, then 
 
 ## Runs
 
+### T-20261223-1 · 2026-12-23 · unit tests and `tests/rates.py` · CI on Windows, macOS and Linux, Python 3.9 to 3.13 · 131/131 tests passed
+- `tests/rates.py --reps 1000`, 30 seeds: honest models fail in 0.2 to 2.4% of the checks, 4.0% with a true step error of 2%, as in 0.2.0. Two better-looking options that hold in 90% of the runs, where 95% are needed, were never named instead of the good one. Among forty settings that hold in 92%, 1.7% of the sweeps picked one.
+- on a rain tank in sizes whose true shares are known from 400,000 seasons, which the rules were not made with: 2.9 to 6.4% of 1,000 checks named a size that runs dry too often, 37% before. It is 24.8% when one of the sizes misses its claim by 0.3 points.
+- not covered: the cases in `evals/evals.json`, with and without the skill, were not run again. The claim of a single option rests on its 30 seeds: one that holds in 90% looks like 95% in 18 of 100 checks.
+- critique: the rates count how often the best option is a wrong one, and not how often a sentence of the report is false. "No option meets the claim" was false for two good options in 12 to 72 of 100 checks, and no case saw it
+- led to: L-012 to L-015, C-20261222-6 to C-20261222-9, C-20261223-1
+
 ### T-20261222-1 · 2026-12-22 · unit tests and `tests/rates.py` · CI on Windows, macOS and Linux, Python 3.9 to 3.13 · 106/106 tests passed
 - `tests/rates.py --reps 1000`, 30 seeds: honest models fail in 0.2 to 2.4% of the checks, 4.0% with a true step error of 2%. Found: a mean that is 10% too high with 10% noise in 57%, 30% too high with 20% noise in 95%; a claim that falls from 100% to 80% of the runs in 88%; a spread that halves in 70% and one that falls to a quarter in 99.9%; a fault at the middle step only in 97%.
 - not covered: the cases in `evals/evals.json`, with and without the skill, were not run again for 0.2.0

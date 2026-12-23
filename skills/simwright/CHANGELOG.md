@@ -4,7 +4,7 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
-### C-20261223-1 · 2026-12-23 · Unreleased: about a claim, the report says only what its runs show
+### C-20261223-1 · 2026-12-23 · 0.3.0: about a claim, the report says only what its runs show
 - because: C-20261222-9, tried on other models; L-015
 - files: scripts/sw.py (`yardstick`, `verdict`, `tried_further`, `run_checks`, `cmd_check`), references/method.md (What counts as a difference), tests
 - "No option meets the claim" now stands in the report only when every option holds too rarely for luck to explain it. Otherwise it says "no option met the claim in these runs, but more seeds may show that one does". Take two options that both hold in 96% of the runs, where 95% are needed. In 30 of 100 checks they were told that neither meets the claim, and in 54 when a seed that is bad for one is bad for the other. Now it is 0 and 3.
@@ -13,7 +13,7 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 - Under "Result at the smaller step", the words about the claim were those of the first step. They could say that no option meets the claim where all of them do.
 - For the wiki: Reading-the-report (the new sentence, "cannot tell" in the row `seeds`).
 
-### C-20261222-9 · 2026-12-22 · Unreleased: the best option does not hold its claim by luck
+### C-20261222-9 · 2026-12-22 · 0.3.0: the best option does not hold its claim by luck
 - because: own measurements after C-20261222-8; L-014
 - files: scripts/sw.py (`lacking`, `tried_further`, `summary`, `verdict`, `differs`, `run_checks`, `down`, `say`, `cmd_check`, `cmd_sweep`), references/method.md (What counts as a difference), tests (two new cases in `rates.py`)
 - `check` judged the claim of every option on the seeds that chose the best one. Take three options that hold in 90% of the runs, where 95% are needed, and a fourth that always holds but earns less. In 46 of 100 checks one of the three was named best "among the options that meet the claim". Now the best option is tried on further seeds until its claim is sure or fails, and then the next best gets its turn. Options that hold in 90% of the runs get through in at most 3 of 100 checks, those that hold in 92% in at most 10, however many there are.
@@ -21,7 +21,7 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 - The report says how many runs a claim rests on, as in "94.9% of 239 runs". It also says why an option stands beside the best: "not separable from C (if its claim holds)". A needed share of 99.5% is printed as that, no longer as 100%.
 - For the wiki: Reading-the-report ("if its claim holds", the count of runs, the row `seeds`), The-trust-file (`seeds`: the best option gets more), Commands (the estimate).
 
-### C-20261222-8 · 2026-12-22 · Unreleased: a sweep's pick no longer holds by luck
+### C-20261222-8 · 2026-12-22 · 0.3.0: a sweep's pick no longer holds by luck
 - because: own measurements after C-20261222-3; L-014
 - files: scripts/sw.py (`cmd_sweep`, `known_value`, `load_spec`), scripts/sw_model.py (`Model.run`), tests (four new sweeps in `rates.py`)
 - `sweep` goes from one setting to the next until one holds on fresh seeds. Among many settings that all miss their claim by a little, one nearly always did. With 200 settings that hold in 92% of the runs where 95% are needed, 59 of 60 sweeps picked one. Now the pick has to hold in more runs the more settings there are. With 30 seeds, settings that miss their claim by 3 points win fewer than 5 of 100 sweeps, however many of them there are. Among forty such settings, the one that holds in 99% of the runs is found in 95 of 100 sweeps (it was 64). The largest of 91 quotas, with the true limit at 50, comes out at 50 on average (it was 68).
@@ -30,7 +30,7 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 - A known answer that works out to NaN or infinity is refused. It used to pass, because no difference from NaN is larger than what is allowed.
 - For the wiki: Commands (`sweep`: more fresh seeds with more settings, the new lines of its output).
 
-### C-20261222-7 · 2026-12-22 · Unreleased: a balance in any unit and format, and nothing left running
+### C-20261222-7 · 2026-12-22 · 0.3.0: a balance in any unit and format, and nothing left running
 - because: findings 9 and 13 of the independent review; L-012, L-013
 - files: scripts/sw.py (`balance`, `precision`, `explained`, `dusty`, `cmd_ledger`, `erlang_c`, `sizes`, `cmd_sweep`, the table of rules), scripts/sw_model.py (`start`, `stop`, `tie`, `evaluate`), references/method.md (trust.json, Another language), tests
 - The balance check measures a gap by the numbers beside it. A pump that hides 1% of each dose now fails in moles as it does in nanomoles; it used to pass in moles, because everything below a millionth counted as rounding.
@@ -41,7 +41,7 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 - Numbers that would fill the memory or never come to an end are refused: more than 100,000 seeds or settings of a sweep, more than 256 workers, a time limit of 0 or of more than a million seconds, `9 ** 9 ** 9` in a rule, a whole step that no number up to a million divides. `known queue_wait` works for up to a million servers; it used to stop at about 150, and took 2.5 servers for 2.
 - For the wiki: The-trust-file (`tol` is a share of the numbers, every digit, the limits), Reading-the-report (the note and "cannot tell" in the ledger row, the row `scale`), Commands (`ledger` prints `"pass": null` and a `note`; at most 100,000 settings in `sweep`).
 
-### C-20261222-6 · 2026-12-22 · Unreleased: the script in two files
+### C-20261222-6 · 2026-12-22 · 0.3.0: the script in two files
 - because: one file of 1,108 lines on two subjects, running a model and judging it
 - files: scripts/sw_model.py (new: `evaluate`, `alike`, `program`, `start`, `Model`), scripts/sw.py (`about`, `load_spec`), AGENTS.md (Layout), tests
 - `sw_model.py` starts the model and works out rules over its numbers. `sw.py` is still the one command and judges. No verdict and no message changes: 73 trust files, about 2,000 odd values in a trust file and the error rates give the same before and after. To take the script into a project, copy both files; `sw.py` alone says so and ends with exit code 2. Little could be cut: the keys of a trust file and the text "mean ± interval" are now written once. Two branches that no test reached have one: an option that comes to meet its claim at a smaller step, and a leader that may lose it there.

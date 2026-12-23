@@ -1,9 +1,9 @@
-# GitHub wiki for 0.2.0
+# GitHub wiki for 0.3.0
 
 Eight pages: Home, Getting-Started, Install-Python, Commands, The-trust-file, Reading-the-report, Troubleshooting, Versions, plus sidebar and footer. The working copy is `simwright.wiki`, a sibling of the clone, branch `master`.
 
-- Outputs come from [2026-12-21-wiki-verify.py](2026-12-21-wiki-verify.py), saved in [2026-12-21-wiki-verify.out.txt](2026-12-21-wiki-verify.out.txt). `wikiwright.py outputs`: 33 checked, 0 missing.
-- At a release: run the program against the new tag in an empty folder, compare with the saved output (`wikiwright.py diffout`), paste what changed, then update Versions, Home and the footer, which name the version. Run `check`, `outputs`, push, run `live`.
+- Outputs come from [2026-12-21-wiki-verify.py](2026-12-21-wiki-verify.py), saved in [2026-12-21-wiki-verify.out.txt](2026-12-21-wiki-verify.out.txt). `wikiwright.py outputs`: 44 checked, 0 missing.
+- At a release: run the program against the new tag in an empty folder (one minute), compare with the saved output (`wikiwright.py diffout`), paste what changed, then update Versions, Home and the footer, which name the version. Run `check`, `outputs`, push, run `live`.
 - Differ from run to run: the seconds in the line "about 158 runs at ...", every fish number in the case `fail-unseeded`, and on another computer the number after `"workers":`.
 - Not tested: installing on other agents, Python on macOS by the installer steps.
-- Not in the README: what 0.2.0 refuses that 0.1 accepted (Versions), runs that share a file (Commands), what "cannot tell" asks for (Reading-the-report).
+- Not in the README: what 0.3.0 judges differently or refuses (Versions), how options are compared on a claim and when the check runs further seeds (Reading-the-report), what "cannot tell" asks for (Reading-the-report), a trace with few digits (Troubleshooting), runs that share a file (Commands), `first_seed` (The-trust-file).
