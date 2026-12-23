@@ -798,6 +798,9 @@ class Untested(unittest.TestCase):
                 self.assertIn(advice, unsure[row])
         verdict, failed, unsure, checks = check("'alive':int(seed!=3)")  # another seed changes it, another step does not
         self.assertEqual((verdict, failed, "step" in unsure, "seeds" in checks), ("CHECKS INCOMPLETE", [], True, True))
+        verdict, failed, _, checks = check("'alive':1", seeds=6)  # six that agree are no news, and a draft stays one
+        self.assertEqual((verdict, failed), ("DO NOT USE YET", ["seeds"]))
+        self.assertIn("a draft, use 20 or more", checks["seeds"]["says"])
         # a number beside it settles it, for a step and a seed that reach the model and for those that do not
         for beside, failed in (("rng.random()+dt/99", []), ("rng.random()", ["step"]), ("5+dt/99", ["seeds"]), ("7", ["step", "seeds"])):
             self.assertEqual(check("'alive':1,'food':" + beside)[1], failed, beside)

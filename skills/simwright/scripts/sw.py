@@ -622,6 +622,7 @@ def run_checks(spec, folder):
         hint = "; if an answer is for one option only, name it with \"arm\"" if fails and good and len(arms) > 1 else ""
         res["known"] = {"pass": False if fails else None if dim else True, "says": "; ".join(fails or dim or good) + hint}
 
+    draft = "" if n >= 20 else "a draft, use 20 or more for an answer"
     if m.fixed:
         res["seeds"] = {"pass": True, "says": f"two runs agree; there is no randomness, says the model's author: {spec['seeds']}"}
     elif n > 1 and not m.lucky:
@@ -629,11 +630,11 @@ def run_checks(spec, folder):
         says = ("the model prints only yes or no, and " if rare else "") + "every seed gives exactly the same output. Either {seed} never "
         says += "reaches the generator, or luck changes no number that is printed: then print one that it does change. If the model has no "
         says += "randomness, say so in words: \"seeds\": \"no randomness, because ...\""
-        res["seeds"] = {"pass": None if rare else False, "says": says}
+        res["seeds"] = {"pass": None if rare and not draft else False, "says": "; ".join(filter(None, [says, draft]))}
     else:
         same = unmoved(changes({a: r[:1] * n for a, r in base_runs.items()}, base_runs), "with every seed", spec) if n > 1 else ""
-        notes = [f"{n} seeds per arm{further}", stuck, "" if n >= 20 else "a draft, use 20 or more for an answer", same]
-        res["seeds"] = {"pass": None if stuck else n >= 20, "says": "; ".join(filter(None, notes))}
+        notes = [f"{n} seeds per arm{further}", stuck, draft, same]
+        res["seeds"] = {"pass": None if stuck else not draft, "says": "; ".join(filter(None, notes))}
 
     base["caught_up"] = {a: where for a, where in later.items() if a not in base["ties"]}
     base["ties"] += base["caught_up"]
