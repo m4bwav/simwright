@@ -1359,7 +1359,7 @@ class Comparing(unittest.TestCase):
             self.assertEqual(out.count("by the same amount in every run"), int(bool(said)), out)
             self.assertIn(said, out)
         for grid, said in (("k=1,2,3", 1), ("k=1", 0)):
-            out = self.sweep(lambda r, seed, now: {"x": 1.5 * now["k"], "ok": 1, "low": random.Random(seed).random()}, "--set", grid, holds="ok == 1")
+            out = self.sweep(lambda r, seed, now: {"x": 1.5 * now["k"] + 1e-13 * seed, "ok": 1, "low": random.Random(seed).random()}, "--set", grid, holds="ok == 1")
             for words in ("every setting gives exactly the same output", "output but for x, which luck never changes, so none of them may be wired"):
                 self.assertEqual(out.count(words), said, out)
 
