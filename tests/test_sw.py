@@ -1322,6 +1322,33 @@ class Comparing(unittest.TestCase):
             check(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": 120 - 5 * dt}, twins, steps=steps, seeds="no randomness")
         check(lambda a, luck, dt: {"x": 900 / a, "ok": 1, "minutes": 60 * dt}, {}, steps=[{**self.DT[0], "same_ok": "flows are constant"}], seeds="no randomness")
 
+    def test_a_price_added_up_day_by_day_does_not_show_it_either(self):
+        """A smaller step changes it by rounding dust, or by one step more, and luck by dust where a run goes from event to event."""
+        def twins(prints, arms=(200, 300, 400), **spec):
+            _, rep, out = self.go(lambda r, seed, now: prints(now["arm"], random.Random(seed).random(), now["dt"]),
+                                  **{"arms": list(arms), "better": "lower", "holds": "ok == 1", "steps": self.DT, **spec})
+            return rep["result"]["twins"], out
+        for more in (1e-13, 0.0008):
+            for arms in ((200, 300, 400), (0, 300, 400)):
+                got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + more * dt), "ok": 1, "low": 300 * luck - dt}, arms)
+                self.assertEqual(got, {"300": arms[0], "400": arms[0]}, out)
+            for low in ({"low": 300}, {}):  # without luck the price may be all that a smaller step changes
+                got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + more * dt), "ok": 1, **low}, seeds="no randomness")
+                self.assertEqual(got, {"300": 200, "400": 200}, out)
+        got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + 1e-13 * luck), "ok": 1, "low": 300 * luck - dt})
+        self.assertEqual(got, {"300": 200, "400": 200}, out)
+        self.assertIn("output in every run but for x, which luck never changes", out)
+        for digits in (2, 0):  # money is rounded, so the shares are not quite the same
+            got, out = twins(lambda a, luck, dt: {"x": round(7.31 * a * (1 + 0.0008 * dt), digits), "ok": 1, "low": 300 * luck - dt})
+            self.assertEqual(got, {"300": 200, "400": 200}, out)
+        # results: the step changes them by another share for each option, or only for one
+        self.assertEqual(twins(lambda a, luck, dt: {"x": a * (3 - a * dt / 4000), "ok": 1, "rain": luck})[0], {})
+        for less in (1e-4, 1):  # a tank with an exact step, and one with a coarse one; nothing else that is printed shows the option
+            got, out = twins(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": a - 100 - less * dt, "rain": 80 + dt}, seeds="no randomness")
+            self.assertEqual(got, {}, out)
+        self.assertEqual(twins(lambda a, luck, dt: {"x": 900 * (a > 0), "ok": 1, "spoiled": (a == 0) * (40 - 3 * dt), "rain": luck}, (0, 1))[0], {})
+        self.assertEqual(twins(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "rain": luck, "late": (a == 300) * (9 + dt)})[0], {"400": 200})
+
     def test_options_that_differ_by_a_price_only(self):
         """Income less the price: the model may ignore the option all the same. A larger stock at the start looks like that too, so it is only said."""
         for income, said in ((lambda a, luck: 900 * luck, "- 300, 400 and 200 differ in x by"), (lambda a, luck: 3 * a * luck, ""),
