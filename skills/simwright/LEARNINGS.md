@@ -117,3 +117,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261222-8; C-20261222-9, where `check` had the same fault. Its first repair was measured with a good option among the bad ones only, and without one it still let two options at 90% through in 14 of 100 checks. With a look after every 30 runs, an option that holds in 99.5% where 99% are needed was kept in 62 of 100 checks, not in 75. Tests: `test_a_sweep_of_many_settings_is_not_won_by_luck`, `test_the_best_option_does_not_hold_its_claim_by_luck`, tests/rates.py
 - Scope: skill
 - Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-22
+
+### L-015 · 2026-12-23 · "Not shown" is not "shown not"
+- Trigger: two honest options that hold in 97% of the runs, where 95% are needed, got the sentence "no option meets the claim". Beside it stood ranges that reach 97%
+- Hypothesis: the measurements counted how often the best option is a wrong one, not how often a sentence of the report is false. Their options each had luck of their own, while real options run on the same seeds, so a bad seed is bad for all
+- Rule: for every sentence that the report states as a fact, count how often it is false for honest models, with options that share their luck as well. Where luck can explain the numbers, say what more seeds may show
+- Evidence: C-20261223-1, `test_what_is_said_about_the_claim_is_true`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23

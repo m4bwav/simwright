@@ -1112,11 +1112,25 @@ class Comparing(unittest.TestCase):
         self.assertRegex(out, r"\| dt 1 \| B \|.*, holds 8\d\.\d% of \d\d runs \|\n\| dt 0\.5 \| B \|.*, holds 97% \|\n\| dt 0\.25 \| B \|")
 
     def test_no_option_meets_the_claim_although_one_looked_as_if(self):
-        """Its further runs count then too: with them C holds more often than the others, or less often."""
+        """Its further runs count then too, at every step: with them C holds more often than the others, or less often."""
         for late, others, best in ((5, 2, "C"), (2, 10, "B")):
-            got, ties, out = self.lucky(late, others)
+            got, ties, out = self.lucky(late, others, steps=self.DT)
             self.assertEqual(got, best, out)
-            self.assertIn("; no option meets the claim, so judged by how often it holds, then by x", out)
+            self.assertRegex(out, rf"\| dt 1 \| {best} \|.*\n\| dt 0\.5 \| {best} \|.*\n\| dt 0\.25 \| {best} \|")
+            self.assertIn("judged by how often it holds, then by x", out)
+
+    def test_what_is_said_about_the_claim_is_true(self):
+        """An option that holds in 28 of 30 runs may well hold in 95%. A smaller step keeps the yardstick of the first one, whatever the claims do there."""
+        def model(r, seed, now):
+            return {"x": 100 + r.gauss(0, 5), "ok": seed > fails or (now["dt"] < 1) == better}
+        for fails, better, steps, says in (
+                (2, True, "no step", "no option met the claim in these runs, but more seeds may show that one does; judged by how often it holds, then by x"),
+                (15, True, "no step", "no option meets the claim, so judged by how often it holds, then by x"),
+                (15, True, self.DT, "judged by how often the claim holds, then by x"),
+                (15, False, self.DT, "judged by x, though no option met the claim here")):
+            out = self.go(model, arms=["A", "B"], holds="ok == 1", steps=steps, **({} if steps == self.DT else {"params": {"dt": 1}}))[2]
+            last = [line for line in out.splitlines() if line.startswith("- Best: ")][-1]
+            self.assertEqual(last.split("; ", 1)[1], says, out)
 
     def test_a_needed_share_is_not_rounded(self):
         """99.5% are not 100%, and an option may hold in 99.7%."""
@@ -1139,10 +1153,10 @@ class Comparing(unittest.TestCase):
                 raise sw.Bad(f"the model stopped with exit code 1: python model.py --year {seed}\nIndexError")
             return {"x": (120 if now["arm"] == "A" else 100) + r.gauss(0, 5), "ok": seed != 40}
         no_more = "; the claim of arm A may hold by luck, because it could not be tried on more seeds: the model stopped with exit code 1: python model.py --year "
-        for last, more in ((30, ""), (60, ", and 19 more for arm A: what looks best may hold its claim by luck")):
+        for last, more in ((30, ""), (60, ", and 19 more for arm A, because what looks best may hold its claim by luck")):
             code, rep, out = self.go(model, arms=["A", "B"], steps="no step", holds="ok == 1")
-            self.assertEqual((code, rep["result"]["best"]), (0, "A"), out)
-            self.assertIn("| 30 seeds per arm" + more + no_more, out)
+            self.assertEqual((code, rep["verdict"], rep["result"]["best"]), (0, "CHECKS INCOMPLETE", "A"), out)
+            self.assertIn("| seeds | cannot tell | 30 seeds per arm" + more + no_more, out)
 
     def test_the_claim_decides_when_no_option_meets_it(self):
         x, none = {"A": 500, "B": 100, "C": 300}, "no option meets the claim, so judged by how often it holds, then by x"

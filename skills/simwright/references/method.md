@@ -49,7 +49,7 @@ A setting that changes no output may not be wired into the model. The step and t
 
 Runs are compared seed by seed: means, leads, claims and the spread. A change counts when it exceeds the tolerance and luck explains it in fewer than 2 of 100 whole checks. With 30 seeds this finds, nine times in ten, a mean that moves by the spread between runs, a claim that falls from all runs to 79% or a spread that shrinks by 60%; with 100, about half as much.
 
-"Cannot tell" asks for more seeds: a single number differs too much between runs, or a claim crosses `need` by no more than luck. An option is "not separable" from the best when luck explains the lead, or when more than half of it is gone at a smaller step or in another order. What looks best may hold its claim by luck, so `check` tries it on further seeds.
+"Cannot tell" asks for more seeds: a single number differs too much between runs, or a claim crosses `need` by no more than luck. An option is "not separable" from the best when luck explains the lead, or when more than half of it is gone at a smaller step or in another order. What looks best may hold its claim by luck, so `check` tries further seeds; without them it cannot tell.
 
 ## Another language
 
