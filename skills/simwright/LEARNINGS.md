@@ -137,7 +137,7 @@ Write an entry the moment a real signal happens: a user correction, the same err
 ### L-017 · 2026-12-23 · A number worked out from an input looks like a result
 - Trigger: a pond model that ignored the depth of the pond passed every check, because its price, worked out from the depth, differed between the options
 - Hypothesis: L-006 left out numbers that equal a setting, and a price is a setting times a constant. No list of formulas is long enough
-- Rule: do not ask what a number looks like, ask what moves it, and by how much. One that neither luck nor a smaller step ever changes shows only that the input was read. Try each check on a model that prints something worked out from the setting under test, once at the end and once added up step by step
-- Evidence: C-20261223-3, `test_a_price_does_not_show_that_an_option_is_used`, `test_options_that_differ_by_a_price_only`. The first repair still passed a lake whose licence was added up day by day: the step moved it by 1e-13 (`test_a_price_added_up_day_by_day_does_not_show_it_either`)
+- Rule: do not ask what a number looks like, ask what moves it, and by how much. One that neither luck nor a smaller step ever changes shows only that the input was read. Try each check on a model that prints something worked out from the setting under test, once at the end and once added up step by step, and on an honest one whose results are all in proportion to it
+- Evidence: C-20261223-3, `test_a_price_does_not_show_that_an_option_is_used`, `test_options_that_differ_by_a_price_only`. The first repair still passed a lake whose licence was added up day by day: the step moved it by 1e-13. The second one doubted an honest medicine model, in which every level is in proportion to the dose (`test_a_price_added_up_day_by_day_does_not_show_it_either`)
 - Scope: skill
 - Status: active · helpful 2 · harmful 0 · last_confirmed 2026-12-23

@@ -395,8 +395,8 @@ def changes(x, y):
 
 
 def telling(moved, m, spec, runs):
-    """The numbers that show whether a model uses its options, given the runs of each: what luck or a smaller step has `moved`, the yes or
-    no of a claim or, without a claim, the metric. A price shows nothing: a model that ignores the option prints it too."""
+    """The numbers that show whether a model uses its options: what luck or a smaller step has `moved`, the yes or no of a claim or, without
+    a claim, the metric. A price shows nothing: a model that ignores the option prints it too."""
     claim = names_in(spec.get("holds"))
     asked = {k: {r[0].get(k) for r in runs} for k in claim or [spec["metric"]] if k in runs[0][0] and k not in m.settings}
     if not moved and (m.fixed or len(runs[0]) == 1):
@@ -405,12 +405,12 @@ def telling(moved, m, spec, runs):
 
 
 def added_up(ends):
-    """Does a smaller step change a number, (before, after) for each option, by the same share for all, as far as its digits show? So it
-    changes a price added up day by day, if the run ends a step later. What is free shows no share."""
+    """Does a smaller step change a number, (before, after) for each option, like a price added up day by day, if the run ends a step later:
+    by the same share, as far as its digits show? What is free shows no share, and what all agree on is no price."""
     unit = 10.0 ** min(decimal.Decimal(f"{x:.11g}").as_tuple().exponent for e in ends for x in e)
     shares = [(q / p, unit / abs(p)) if p else (1 + q, 0) for p, q in ends if p or q]
     same = max(s - blur for s, blur in shares) <= min(s + blur for s, blur in shares)
-    return same and (len(shares) == len(ends) or abs(shares[0][0] - 1) < 0.01)
+    return same and len({*ends}) > 1 and (len(shares) == len(ends) or abs(shares[0][0] - 1) < 0.01)
 
 
 def but_for(names):
@@ -456,7 +456,7 @@ def tried_further(m, runs, spec):
             break
         try:  # all of them at once: every look between is one more chance to fail by luck
             more[a] = more.get(a, []) + m.many([a], range(first + tried, first + tried + lack))[a]
-        except Bad as e:  # a seed may be a year of the past, and there are no more of them
+        except Bad as e:  # a seed may be a year of the past, and there are no more
             stuck = f"the claim of arm {a} may hold by luck, because it could not be tried on more seeds: {str(e).splitlines()[0]}"
             break
         base = verdict(runs, spec, more=more)
@@ -494,7 +494,7 @@ def run_checks(spec, folder):
         pairs = [(m.base.get(k), v) for k, v in now.items()]
         return not any(a not in base_runs or differing(base_runs[a], rows, pairs, spec, rule, m.settings, step) for a, rows in runs.items())
 
-    echoes, stepped = set(), set()  # numbers that repeat the step in another unit, and those that change with it
+    echoes, stepped = set(), set()  # numbers that repeat the step in another unit, or change with it
 
     def only_yes_or_no():
         """Do the normal runs print nothing but yes or no, as 0 and 1 or 0 and 100? Then all of them often agree by chance, which
@@ -532,8 +532,8 @@ def run_checks(spec, folder):
                 ends = [(x[0].get(k, 0), last["_rows"][a][0].get(k, 0)) for a, x in base_runs.items()]
                 if idle:
                     echoes.add(k)
-                elif not all(math.isclose(p, q, rel_tol=1e-9) for p, q in ends):  # by more than dust
-                    stepped |= {s["param"]} if added_up(ends) else {k}
+                elif not all(math.isclose(*e, rel_tol=1e-9) for e in ends) and (m.fixed and k in names_in(spec.get("holds")) or not added_up(ends)):
+                    stepped.add(k)  # beyond dust, and not like a price
             turned, moved, maybe, near, hidden = differs(base, last, spec, looks)
             why, still = turned + moved + maybe, any(differs(levels[-2][1], last, spec, looks)[:3])
             odd = [] if why or len(levels) < 3 else sum(differs(base, levels[1][1], spec, 10 * looks)[:2], [])  # for a tenth of the luck
@@ -665,7 +665,7 @@ def run_checks(spec, folder):
     show = telling(m.real | stepped, m, spec, [*base_runs.values()])
     for (a, x), (b, y) in itertools.combinations(base_runs.items(), 2):
         felt = differing(x, y, [(a, b)], spec)
-        told = show & felt if show else felt
+        told = felt & (show or felt)
         gap = lambda k: {short(q.get(k, 0) - p.get(k, 0), 6) for p, q in zip(x, y)}
         if not told:
             base["twins"].setdefault(b, a)

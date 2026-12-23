@@ -1332,18 +1332,23 @@ class Comparing(unittest.TestCase):
             for arms in ((200, 300, 400), (0, 300, 400)):
                 got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + more * dt), "ok": 1, "low": 300 * luck - dt}, arms)
                 self.assertEqual(got, {"300": arms[0], "400": arms[0]}, out)
-            for less in (1, 0):  # without luck the price may be all that a smaller step changes, but its dust alone says nothing
+            for less in (1, 0):  # without luck, another number has to change with the step, or nothing says that this one is a price
                 got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + more * dt), "ok": 1, "low": 300 - less * dt}, seeds="no randomness")
-                self.assertEqual(got, {"300": 200, "400": 200} if less or more > 1e-9 else {}, out)
+                self.assertEqual(got, {"300": 200, "400": 200} if less else {}, out)
         got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + 1e-13 * luck), "ok": 1, "low": 300 * luck - dt})
         self.assertEqual(got, {"300": 200, "400": 200}, out)
         self.assertIn("output in every run but for x, which luck never changes", out)
         for digits in (2, 0):  # money is rounded, so the shares are not quite the same
             got, out = twins(lambda a, luck, dt: {"x": round(7.31 * a * (1 + 0.0008 * dt), digits), "ok": 1, "low": 300 * luck - dt})
             self.assertEqual(got, {"300": 200, "400": 200}, out)
+        # What is left of three doses changes by the same share too. Without luck, a claim about it says that it is no price.
+        for seeds, holds, same in (("no randomness", "x < 500", False), ("no randomness", "ok == 1", True), (30, "ok == 1 and x < 500", True)):
+            got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 - 0.02 * dt), "ok": 1, "peak_hour": 2 + dt, "rain": luck * (seeds == 30)},
+                             seeds=seeds, holds=holds)
+            self.assertEqual(got, {"300": 200, "400": 200} if same else {}, out)
         # results: the step changes them by another share for each option, or only for one
         self.assertEqual(twins(lambda a, luck, dt: {"x": a * (3 - a * dt / 4000), "ok": 1, "rain": luck})[0], {})
-        got, out = twins(lambda a, luck, dt: {"x": max(0, 350 - a) * (1 + 1e-13 * dt), "ok": 1}, seeds="no randomness")
+        got, out = twins(lambda a, luck, dt: {"x": max(0, 350 - a) * (1 + 1e-13 * dt), "ok": 1, "rain": 80 + 1e-11 * dt}, seeds="no randomness")
         self.assertEqual((got, "| options |" in out), ({}, False), "constant flows are exact at every step size")
         # tanks with a fine step, a finer one and a coarse one, and one in whole litres; nothing else that is printed shows the option
         for low in (lambda a, dt: a - 100 - 1e-4 * dt, lambda a, dt: (a - 100) * (1 + 1e-11 * a * dt), lambda a, dt: a - 100 - dt, lambda a, dt: round(20 * a - 3800 - 3 * dt)):
