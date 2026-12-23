@@ -4,6 +4,15 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261222-8 · 2026-12-22 · Unreleased: a sweep's pick no longer holds by luck
+- because: own measurements after C-20261222-3; L-014
+- files: scripts/sw.py (`cmd_sweep`, `known_value`, `load_spec`), scripts/sw_model.py (`Model.run`), tests (four new sweeps in `rates.py`)
+- `sweep` goes from one setting to the next until one holds on fresh seeds. Among many settings that all miss their claim by a little, one nearly always did. With 200 settings that hold in 92% of the runs where 95% are needed, 98 of 100 sweeps picked one. Now the pick has to hold in more runs the more settings there are. With 30 seeds, settings that miss their claim by 3 points win fewer than 5 of 100 sweeps, however many of them there are. Among forty such settings, the one that holds in 99% of the runs is found in 95 of 100 sweeps (it was 63). The largest of 91 quotas, with the true limit at 50, comes out at 50 on average (it was 68).
+- With 30 seeds, 95% needed and up to a dozen settings, a clear pick takes no more runs than before. Near its limit, a pick among many settings can take 50 times the number of seeds.
+- `sweep` says how many settings it tried on fresh seeds and how sure the claim is of each setting that it cannot separate from the pick. When none holds, it names the one that came nearest and says whether more seeds may help.
+- A known answer that works out to NaN or infinity is refused. It used to pass, because no difference from NaN is larger than what is allowed.
+- For the wiki: Commands (`sweep`: more fresh seeds with more settings, the new lines of its output).
+
 ### C-20261222-7 · 2026-12-22 · Unreleased: a balance in any unit and format, and nothing left running
 - because: findings 9 and 13 of the independent review; L-012, L-013
 - files: scripts/sw.py (`balance`, `precision`, `explained`, `dusty`, `cmd_ledger`, `erlang_c`, `sizes`, `cmd_sweep`, the table of rules), scripts/sw_model.py (`start`, `stop`, `tie`, `evaluate`), references/method.md (trust.json, Another language), tests
