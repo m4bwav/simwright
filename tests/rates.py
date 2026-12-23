@@ -112,9 +112,18 @@ def quota(r, k):
     return {"x": k + r.gauss(0, 5), "ok": int(r.random() < fading(k))}
 
 
+def near(good):
+    """Settings whose claim holds in 92% of the runs, a little less than the 95% they need, but for one that is `good`."""
+    return lambda r, k: {"x": k + r.gauss(0, 5), "ok": int(r.random() < (.99 if k == good else .92))}
+
+
 SWEEPS = {  # name: (arguments, trust file, model of a setting, whether a pick is wrong, given what it could not be told apart from)
     "sweep: largest quota that holds, 95% at 50, 93% at 70": (["--set", "k=" + ",".join(map(str, range(10, 101, 10))), "--largest", "k"], CLAIM, quota, lambda k, ties: fading(k) < .93),
     "sweep: the best of four breaks the claim": (["--set", "k=1,2,3,4"], CLAIM, lambda r, k: {"x": 100 + 10 * k + r.gauss(0, 10), "ok": int(k < 4 or r.random() < .7)}, lambda k, ties: k != 3 and 3 not in ties),
+    "sweep: forty settings, claim true in 92%": (["--set", "k=" + ",".join(map(str, range(40)))], CLAIM, near(None), lambda k, ties: True),
+    "sweep: the same, but in 99% for one in the middle": (["--set", "k=" + ",".join(map(str, range(40)))], CLAIM, near(20), lambda k, ties: k != 20),
+    "sweep: largest of 91 quotas, 95% at 50, 93% at 70": (["--set", "k=" + ",".join(map(str, range(10, 101))), "--largest", "k"], CLAIM, quota, lambda k, ties: fading(k) < .93),
+    "sweep: four settings, claim true in 97%": (["--set", "k=1,2,3,4"], CLAIM, lambda r, k: {"x": k + r.gauss(0, 5), "ok": int(r.random() < .97)}, lambda k, ties: False),
     "sweep: eight equal settings": (["--set", "k=1,2,3,4,5,6,7,8"], {}, lambda r, k: {"x": 100 + r.gauss(0, 10)}, lambda k, ties: not ties),
 }
 

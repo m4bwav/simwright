@@ -42,6 +42,12 @@ class Known(unittest.TestCase):
             waits = math.exp(last - most) / (sum(math.exp(x - most) for x in terms) + math.exp(last - most))
             self.assertAlmostEqual(sw.known_value("queue_wait", dict(lam=lam, mu=1, c=c)) * (c - lam) / waits, 1, places=6, msg=c)
 
+    def test_an_answer_that_is_no_number_is_refused(self):
+        """Every result agrees with NaN, so such an answer passed."""
+        for name, args in (("queue_wait", dict(lam=math.nan, mu=1)), ("logistic", dict(r=1, k=math.inf, n0=1, t=1)), ("walk_var", dict(n=math.inf))):
+            with self.subTest(name), self.assertRaises(sw.Bad):
+                sw.known_value(name, args)
+
     def test_queue_refused(self):
         for bad in (dict(lam=2, mu=1), dict(lam=1, mu=1, c=2.5), dict(lam=2, mu=1, c=0), dict(lam=2, mu=1, c=1e300)):
             with self.subTest(bad), self.assertRaises(sw.Bad):
@@ -1195,17 +1201,25 @@ class Comparing(unittest.TestCase):
     def test_sweep_compares_on_fresh_seeds_with_a_claim_too(self):
         first, fresh = {1: 100, 2: 110, 3: 120}, {1: 100, 2: 110, 3: 90}
         out = self.sweep(lambda r, seed, now: {"x": (first if seed < 1000 else fresh)[now["k"]] + r.gauss(0, 3), "ok": 1}, "--set", "k=1,2,3", holds="ok == 1")
-        self.assertRegex(out, r"\{'k': 3\} looked best first \(1\d\d.*\) but gave (8|9)\d.* on fresh seeds\npick \{'k': 2\}: on 60 fresh seeds x 1\d\d.* ± .*, holds 100.0% \(94% to 100%\), needs 95%")
+        self.assertRegex(out, r"\{'k': 3\} looked best first \(1\d\d.*\) but gave (8|9)\d.* on fresh seeds; 3 of 3 settings were tried on them\npick \{'k': 2\}: on 60 fresh seeds x 1\d\d.* ± .*, holds 100.0% \(94% to 100%\), needs 95%")
         out = self.sweep(lambda r, seed, now: {"x": first[now["k"]] + r.gauss(0, 3), "ok": now["k"] < 3 or seed < 1000}, "--set", "k=1,2,3", holds="ok == 1")
-        self.assertRegex(out, r"\{'k': 3\} looked best first, but the claim held in only 0.0% of the runs on fresh seeds\npick \{'k': 2\}")
+        self.assertRegex(out, r"\{'k': 3\} looked best first, but the claim held in only 0.0% of the runs on fresh seeds; 3 of 3 settings were tried on them\npick \{'k': 2\}")
 
     def test_sweep_looks_again_near_the_limit(self):
-        for late, pick in ((30, 1), (4, 2)):  # k=2 fails once in the first 60 fresh runs, then in `late` of the next 120
-            out = self.sweep(lambda r, seed, now: {"x": now["k"], "luck": r.random(), "ok": now["k"] == 1 or seed != 100001 and not 100060 < seed <= 100060 + late},
+        for late, pick in ((30, 1), (2, 2)):  # k=2 fails in 3 of the first 60 fresh runs, then in `late` of the next 120
+            out = self.sweep(lambda r, seed, now: {"x": now["k"], "luck": r.random(), "ok": now["k"] == 1 or seed < 1000 or seed > 100003 and not 100060 < seed <= 100060 + late},
                              "--set", "k=1,2", "--largest", "k", holds="ok == 1")
             self.assertIn(f"pick {{'k': {pick}}}", out)
         self.assertIn("on 180 fresh seeds", out)
         self.assertIn("k=2 is the largest value tried, so the limit may lie beyond it", out)
+
+    def test_a_sweep_of_many_settings_is_not_won_by_luck(self):
+        """Every setting but `good` meets its claim in 92% of the runs, and 95% are needed. The more there are, the surer it is that one looks good."""
+        for good in (20, None):
+            outs = [self.sweep(lambda r, seed, now: {"x": now["k"] + r.gauss(0, 3), "ok": r.random() < (.99 if now["k"] == good else .92)},
+                               "--set", "k=" + ",".join(map(str, range(40))), holds="ok == 1", workers=1, params={"k": 1, "m": rep}) for rep in range(9)]
+            self.assertGreaterEqual(sum((f"pick {{'k': {good}}}" if good else "no setting holds in 95% of runs") in out for out in outs), 8, "".join(outs))
+        self.assertRegex(outs[0], r"no setting holds in 95% of runs: of 40 settings \d+ met the claim on the first 30 seeds, none of them on fresh ones")
 
     def test_sweep_picks_by_the_metric_beside_the_edge(self):
         for m in (["--set", "m=a,b"], ["--set", "m=b", "--set", "m=a"]):  # a name given twice adds its values

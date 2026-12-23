@@ -202,7 +202,7 @@ class Model:
         self.base = dict(spec.get("params", {}))
         self.asks = [spec["metric"]], [spec["holds"]] if spec.get("holds") else []
         self.nulls, self.settings, self.lock = Counter(), set(), threading.Lock()
-        self.lucky = False  # has another seed ever changed anything?
+        self.runs, self.lucky = 0, False  # has another seed ever changed anything?
         for s in spec.get("steps") or []:
             if self.base.setdefault(s["param"], s["value"]) != s["value"]:
                 raise Bad(f"step '{s['param']}' is {s['value']} under \"steps\" but {self.base[s['param']]} under \"params\"; leave it out of params")
@@ -210,7 +210,6 @@ class Model:
         for k in self.base:
             if f"{{{k}}}" not in f"{spec['run']} {spec.get('trace_args')}" and k not in rules and not k.startswith("_"):
                 raise Bad(f"'{k}' never reaches the model: \"run\" has no {{{k}}}")
-        self.runs = 0
 
     def run(self, arm, seed, trace=None, over=None, asks=None):
         """`asks`: the metrics and the rules these runs are for, if not the metric and "holds"."""
@@ -231,9 +230,8 @@ class Model:
             used.add(m.group(1))
             return str(vals[m.group(1)])
         parts = [re.sub(r"\{(\w+)\}", fill, str(p)) for p in parts]
-        for name in over:
-            if name not in used:
-                raise Bad(f"'{name}' is varied but \"run\" has no {{{name}}}, so it would change nothing")
+        for name in [k for k in over if k not in used]:
+            raise Bad(f"'{name}' is varied but \"run\" has no {{{name}}}, so it would change nothing")
         if arm is not None and "arm" not in used:
             raise Bad("\"run\" has no {arm}, so every option would be the same run")
         parts[0] = program(parts[0], self.folder)
@@ -259,12 +257,10 @@ class Model:
                 due = sorted(needs & set(nulls))
                 if due:  # where nothing asks for it, it may mean "none"
                     raise Bad("the model printed " + (f"null for {due}, which is how JavaScript and others write NaN or infinity" if got[due[0]] is None else f"a value that is not a number for {due}") + f": {' '.join(parts)}")
-                for k in metrics:
-                    if k not in nums:
-                        raise Bad(f"metric '{k}' is not in the output; it has {sorted(nums)}")
-                for rule in rules:
-                    if not set(names_in(rule)) & set(nums):
-                        raise Bad(f"\"{rule}\" names nothing that the model prints; it prints {sorted(nums)}")
+                for k in [k for k in metrics if k not in nums]:
+                    raise Bad(f"metric '{k}' is not in the output; it has {sorted(nums)}")
+                for rule in [r for r in rules if not set(names_in(r)) & set(nums)]:
+                    raise Bad(f"\"{rule}\" names nothing that the model prints; it prints {sorted(nums)}")
                 settings = {k: float(vals[k]) for k in needs - set(nums) if isinstance(vals.get(k), (int, float))}
                 with self.lock:
                     self.nulls.update(nulls)
