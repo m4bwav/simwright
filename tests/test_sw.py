@@ -794,7 +794,7 @@ class Untested(unittest.TestCase):
             verdict, failed, unsure, _ = check(prints)
             self.assertEqual((verdict, failed), ("CHECKS INCOMPLETE", []), prints)
             for row, advice in (("step", "print a number that it should change"), ("seeds", "print one that it does change")):
-                self.assertIn("prints only yes or no", unsure[row])
+                self.assertIn("prints only a yes or no (0, 1 or 100)", unsure[row])
                 self.assertIn(advice, unsure[row])
         verdict, failed, unsure, checks = check("'alive':int(seed!=3)")  # another seed changes it, another step does not
         self.assertEqual((verdict, failed, "step" in unsure, "seeds" in checks), ("CHECKS INCOMPLETE", [], True, True))

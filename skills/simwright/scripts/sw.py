@@ -57,6 +57,7 @@ VERDICTS = ("DO NOT USE YET", "CHECKS INCOMPLETE", "PASSED THE CHECKS LISTED")
 CURE = "write every digit, and keep the stock in 64 bits"
 IDLE = ("every run gives exactly the same output, so the setting may not be wired into the model. If it is, print a number that it "
         "should change, or say why it changes nothing in \"same_ok\"")
+BARE = "the model prints only a yes or no (0, 1 or 100), and "
 
 
 # ---------- known answers ----------
@@ -517,7 +518,7 @@ def run_checks(spec, folder):
                 notes.append(f"{s['param']} changes nothing, says the model's author: {s['same_ok']}")
             elif idle and only_yes_or_no():
                 mute = True
-                notes.append(f"{s['param']} {short(s['value'])} to {short(levels[-1][0])}: the model prints only yes or no, and {IDLE}")
+                notes.append(f"{s['param']} {short(s['value'])} to {short(levels[-1][0])}: {BARE}{IDLE}")
             elif idle:
                 ok, sure, why = False, True, [IDLE.replace("output", "output apart from " + ", ".join(sorted(felt))) if felt else IDLE]
             elif why:
@@ -623,7 +624,7 @@ def run_checks(spec, folder):
         res["seeds"] = {"pass": True, "says": f"two runs agree; there is no randomness, says the model's author: {spec['seeds']}"}
     elif n > 1 and not m.lucky:
         rare = only_yes_or_no()
-        says = ("the model prints only yes or no, and " if rare else "") + "every seed gives exactly the same output. Either {seed} never "
+        says = BARE * rare + "every seed gives exactly the same output. Either {seed} never "
         says += "reaches the generator, or luck changes no number that is printed: then print one that it does change. If the model has no "
         says += "randomness, say so in words: \"seeds\": \"no randomness, because ...\""
         res["seeds"] = {"pass": None if rare and not draft else False, "says": "; ".join(filter(None, [says, draft]))}
