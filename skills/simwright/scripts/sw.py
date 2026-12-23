@@ -57,7 +57,7 @@ VERDICTS = ("DO NOT USE YET", "CHECKS INCOMPLETE", "PASSED THE CHECKS LISTED")
 CURE = "write every digit, and keep the stock in 64 bits"
 IDLE = ("every run gives exactly the same output, so the setting may not be wired into the model. If it is, print a number that it "
         "should change, or say why it changes nothing in \"same_ok\"")
-BARE = "the model prints only a yes or no (0, 1 or 100), and "
+BARE = "the model prints only 0, 1 or 100, as for a yes or no, and "
 
 
 # ---------- known answers ----------
@@ -477,7 +477,7 @@ def run_checks(spec, folder):
     def only_yes_or_no():
         """Do the normal runs print nothing but yes or no, as 0 and 1 or 0 and 100? Then all of them often agree by chance, and that
         they do says nothing about a setting. A number that nothing asks for does not count when it repeats one."""
-        asked = {spec["metric"], *names_in(spec.get("holds"))}
+        asked = {spec["metric"], *names_in(spec.get("holds"))} - m.settings
         return {v for a, rows in base_runs.items() for s, row in zip(seeds, rows) for k, v in row.items()
                 if k in asked or k not in echoes and v not in map(printed, (a, s, *m.base.values()))} <= {0, 1, 100}
 

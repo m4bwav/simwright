@@ -95,7 +95,7 @@ def printed(x):
     """A setting as a model prints it back. Options are often written as text, and "8000" comes back as 8000."""
     try:
         return float(x)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return x
 
 

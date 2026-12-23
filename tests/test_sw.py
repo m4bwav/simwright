@@ -796,8 +796,11 @@ class Untested(unittest.TestCase):
             verdict, failed, unsure, _ = check(prints)
             self.assertEqual((verdict, failed), ("CHECKS INCOMPLETE", []), prints)
             for row, advice in (("step", "print a number that it should change"), ("seeds", "print one that it does change")):
-                self.assertIn("prints only a yes or no (0, 1 or 100)", unsure[row])
+                self.assertIn("prints only 0, 1 or 100, as for a yes or no", unsure[row])
                 self.assertIn(advice, unsure[row])
+        verdict, failed, _, _ = check("'dead':0", metric="dead", holds="dead <= allowed", params={"people": 20, "allowed": 5})  # a limit is not printed
+        self.assertEqual((verdict, failed), ("CHECKS INCOMPLETE", []))
+        self.assertEqual(sw.printed(10 ** 400), 10 ** 400, "too big for a number with a point")
         verdict, failed, unsure, checks = check("'alive':int(seed!=3)")  # another seed changes it, another step does not
         self.assertEqual((verdict, failed, "step" in unsure, "seeds" in checks), ("CHECKS INCOMPLETE", [], True, True))
         verdict, failed, _, checks = check("'alive':1", seeds=6)  # six that agree are no news, and a draft stays one
