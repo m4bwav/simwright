@@ -143,7 +143,17 @@ def span(p, n, miss=0.05):
     return [max(0.0, mid - w), min(1.0, mid + w)]
 
 
-def summary(rows, spec):
+def lacking(ok, n, need, first, k):
+    """A claim held in `ok` of n runs of an option that was picked, as the best of k, on the `first` of them. In how many more would it have
+    to hold before that is more than luck? 0 when it is already. With 30 seeds and 95% needed, options that in truth hold in 92% of the runs
+    then get through in 4 to 8% of all checks, those that hold in 90% in 3% at most, however many options there are."""
+    usual = min(need, 0.95)
+    low = need - 0.6 * math.sqrt(usual * (1 - usual) / first)
+    return next(j for j in itertools.count() if span((ok + j) / (n + j), n + j, 0.1 / k)[0] >= low)
+
+
+def summary(rows, spec, more=()):
+    """`more`: runs on further seeds, which count for the claim only."""
     fixed = isinstance(spec.get("seeds"), str)
     rows = rows[:1] if fixed else rows  # without randomness they are copies of one run
     v = [r[spec["metric"]] for r in rows]
@@ -152,27 +162,32 @@ def summary(rows, spec):
     out = {"n": n, "mean": st.mean(v), "sd": sd, "half95": luck(v, 0.05) if n > 1 else None,
            "min": s[0], "p10": s[int(0.1 * (n - 1))], "p90": s[-1 - int(0.1 * (n - 1))], "median": st.median(v), "max": s[-1]}
     if spec.get("holds"):
-        ok = sum(bool(evaluate(spec["holds"], r)) for r in rows)
-        out["holds"] = ok / n
+        ok, tried = sum(bool(evaluate(spec["holds"], r)) for r in [*rows, *more]), n + len(more)
+        out["holds"] = ok / tried
         if not fixed:
-            out["holds95"] = span(ok / n, n)
+            out["holds95"] = span(ok / tried, tried)
+        if more:
+            out["claim_runs"] = tried
     return out
 
 
-def verdict(runs, spec, by=None):
+def verdict(runs, spec, like=None, more=None):
     """The conclusion the model supports: the leading option with its ties, and which options meet the claim. Among those that meet it the
-    metric decides; when none does, how often it holds, then the metric. `by` keeps this yardstick the same for verdicts to be compared."""
-    sums, pairs = {a: summary(r, spec) for a, r in runs.items()}, max(1, len(runs) * (len(runs) - 1))
+    metric decides; when none does, how often it holds, then the metric. `more` has further runs of some options, for their claim only.
+    `like` is the verdict that this one will be compared with: it keeps that yardstick, and what failed on further runs there fails here."""
+    sums, pairs = {a: summary(r, spec, (more or {}).get(a, ())) for a, r in runs.items()}, max(1, len(runs) * (len(runs) - 1))
     sign, need = -1 if spec.get("better") == "lower" else 1, spec.get("need", 0.95)
     vals = {a: [r[spec["metric"]] for r in rows] for a, rows in runs.items()}
     good = {a: [sign * x for x in v] for a, v in vals.items()}
     held = {a: [float(bool(evaluate(spec["holds"], r))) for r in rows] for a, rows in runs.items()} if spec.get("holds") else {}
     claim = {a: sums[a]["holds"] >= need for a in held}
-    by = by or ("holds" if held and not any(claim.values()) else "metric")
+    if like:
+        claim.update({a: False for a, s in like["arms"].items() if "claim_runs" in s and not like["claim"][a]})
+    by = like["judged_by"] if like else "holds" if held and not any(claim.values()) else "metric"
     score = held if by == "holds" else good
     # an option that misses the claim, but not by more than luck explains, stays in the contest
     pool = [a for a in runs if by == "holds" or claim.get(a, True) or sums[a].get("holds95", [0, 0])[1] >= need] or list(runs)
-    top = max([a for a in pool if claim.get(a, True)] or pool, key=lambda a: (st.mean(score[a]), st.mean(good[a])))
+    top = max([a for a in pool if claim.get(a, True)] or pool, key=lambda a: (sums[a]["holds"] if by == "holds" else 0, st.mean(good[a])))
     ties = [a for a in pool if a != top and lead(*((good[top], good[a]) if score[top] == score[a] else (score[top], score[a])), 0.05 / pairs)[2] <= 0]
     twins = {}  # options whose every run is the same as another's
     for a, b in itertools.combinations(runs, 2):
@@ -330,15 +345,15 @@ def differs(old, new, spec, m=1):
         if abs(p - q) > max(luck(d, miss), 0 if turns else 0.05):
             (turned if turns else moved).append(text)
         elif turns and a == top and any(not low <= need <= high for low, high in (span(p, len(x), 0.05 / m), span(q, len(x), 0.05 / m))):
-            maybe.append(f"{text}, and {need:.0%} are needed: that may be luck, so use more seeds")
+            maybe.append(f"{text}, and {down(need)} are needed: that may be luck, so use more seeds")
     for b in [b for b in new["_pool"] if b != top]:
         if top not in new["_pool"]:
             near.append(b)
             continue
         was, x, s = lead(old["_score"][top], old["_score"][b], pair)
         now, y, t = lead(new["_score"][top], new["_score"][b], pair)
-        if b not in old["_pool"]:  # it missed the claim and now it may meet it
-            near += [b] * (t <= 0)
+        if b not in old["_pool"]:  # it missed the claim, and now that it holds more often it may meet it
+            near += [b] * (t <= 0 and sum(new["_held"][b]) > sum(old["_held"][b]))
             continue
         melts, d = s > 0 and y < x / 2, [i - j for i, j in zip(was, now)]
         least = 0.05 if new["judged_by"] == "holds" else max(room[top], room[b])
@@ -405,6 +420,27 @@ def sizes(step):
     return tried
 
 
+def tried_further(m, runs, spec):
+    """The verdict on these runs, once the best option has shown on further seeds that its claim holds: it was picked for looking best, and may
+    hold it by luck. If it fails there, the next best gets its turn. Also what to say about the seeds."""
+    base, more, stuck, need = verdict(runs, spec), {}, "", spec.get("need", 0.95)
+    first, n = spec.get("first_seed", 1), len(runs[base["best"]])
+    while base["claim"][base["best"]]:
+        a = base["best"]
+        tried = n + len(more.get(a, []))
+        lack = lacking(round(base["arms"][a]["holds"] * tried), tried, need, n, len(runs))
+        if not lack:
+            break
+        try:  # all of them at once: every look between is one more chance to fail by luck
+            more[a] = more.get(a, []) + m.many([a], range(first + tried, first + tried + lack))[a]
+        except Bad as e:  # a seed may be a year of the past, and there are no more of them
+            stuck = f"; the claim of arm {a} may hold by luck, because it could not be tried on more seeds: {str(e).splitlines()[0]}"
+            break
+        base = verdict(runs, spec, more=more)
+    counts = ", ".join(f"{len(rows)} more for arm {a}" for a, rows in more.items())
+    return base, (f", and {counts}: what looks best may hold its claim by luck" if more else "") + stuck
+
+
 def run_checks(spec, folder):
     spec = declared(spec)
     m = Model(spec, folder)
@@ -420,10 +456,14 @@ def run_checks(spec, folder):
     one = m.alone(arms[0], seeds[0])
     varied = 1 + 2 * len(spec.get("steps") or []) + len(others) + traced
     total = len(arms) * (each * varied + 2) + sum(min(3, each) * len(e.get("arms", arms)) for e in spec.get("extremes") or []) + sum(each * (1 if "arm" in k else len(arms)) for k in spec.get("known") or [])
+    choice = n >= 20 and len(arms) > 1 and spec.get("holds") and not m.fixed  # fewer than 20 seeds are a draft, and no answer anyway
+    total += lacking(n, n, spec.get("need", 0.95), n, len(arms)) if choice else 0
     guess = total * one * (1.5 if spec.get("steps") else 1) / m.workers
-    print(f"about {total} runs at {one:.2g} s each, roughly {guess:.0f} s" + ("; use --seeds 6 while drafting, or speed the model up" if guess > 60 else ""), file=sys.stderr, flush=True)
+    longer = ", longer if the claim of the best option is close to its limit" if choice else ""
+    advice = "; use --seeds 6 while drafting, or speed the model up" if guess > 60 else ""
+    print(f"about {total} runs at {one:.2g} s each, roughly {guess:.0f} s{longer}{advice}", file=sys.stderr, flush=True)
     base_runs = m.many(arms, seeds)
-    base = verdict(base_runs, spec)
+    base, further = tried_further(m, base_runs, spec) if choice else (verdict(base_runs, spec), "")
 
     def normal(runs, now, rule="", step=False):
         """Is this the output of the normal run again, although the settings changed to `now`?"""
@@ -448,7 +488,7 @@ def run_checks(spec, folder):
         for s in spec["steps"]:
             levels, idle, felt = [(s["value"], base)], True, set()
             for v in sizes(s)[1:]:
-                levels.append((v, verdict(m.many(arms, seeds, {s["param"]: v}), spec, base["judged_by"])))
+                levels.append((v, verdict(m.many(arms, seeds, {s["param"]: v}), spec, base)))
                 idle &= normal(levels[-1][1]["_rows"], {s["param"]: v}, step=True)
                 felt.update(changes(base_runs, levels[-1][1]["_rows"]))
             if len(levels) < 2:
@@ -532,7 +572,7 @@ def run_checks(spec, folder):
     if spec.get("order"):
         o, why, note, idle, sure, blur = spec["order"], [], [], [], False, (0, 0, False)
         for v in others:
-            other = verdict(m.many(arms, seeds, {o["param"]: v}), spec, base["judged_by"])
+            other = verdict(m.many(arms, seeds, {o["param"]: v}), spec, base)
             if normal(other["_rows"], {o["param"]: v}):
                 idle.append((f"{o['param']}={v}", o.get("same_ok")))
                 continue
@@ -567,7 +607,9 @@ def run_checks(spec, folder):
     elif n > 1 and not m.lucky:
         res["seeds"] = {"pass": False, "says": "every seed gives exactly the same output. Either {seed} never reaches the generator, or no number printed depends on luck: then print one that does. If the model has no randomness, say so in words: \"seeds\": \"no randomness, because ...\""}
     else:
-        res["seeds"] = {"pass": n >= 20, "says": f"{n} seeds per arm" + ("" if n >= 20 else "; a draft, use 20 or more for an answer") + "".join(f"; {x}" for x in [unmoved(changes({a: r[:1] * n for a, r in base_runs.items()}, base_runs), "with every seed", spec)] if x and n > 1)}
+        same = unmoved(changes({a: r[:1] * n for a, r in base_runs.items()}, base_runs), "with every seed", spec) if n > 1 else ""
+        notes = [f"{n} seeds per arm{further}", "" if n >= 20 else "a draft, use 20 or more for an answer", same]
+        res["seeds"] = {"pass": n >= 20, "says": "; ".join(filter(None, notes))}
 
     base["caught_up"] = {a: where for a, where in later.items() if a not in base["ties"]}
     base["ties"] += base["caught_up"]
@@ -668,13 +710,21 @@ def about(s):
     return short(s["mean"]) + (f" ± {short(s['half95'], 2)}" if s["sd"] else "")
 
 
+def down(share):
+    """A share of the runs in percent, never rounded up: 94.98% is not the 95% that are needed."""
+    return f"{math.floor(1000 * share + 1e-6) / 10:g}%"
+
+
 def say(v, spec):
     out = []
     for a, s in v["arms"].items():
         t = f"{label(a)}{spec['metric']} {about(s)}"
         t += f" (95%), worst 10% at or {'above' if spec.get('better') == 'lower' else 'below'} {short(s['p10'] if spec.get('better') != 'lower' else s['p90'])}, range {short(s['min'])} to {short(s['max'])}" if s["sd"] else ""
-        if "holds" in s:
-            t += f"; \"{spec['holds']}\" " + (f"in {s['holds']:.0%} of runs ({s['holds95'][0]:.0%} to {s['holds95'][1]:.0%}), needs {spec.get('need', 0.95):.0%}" if "holds95" in s else "holds" if s["holds"] else "does not hold")
+        if "holds95" in s:
+            often = f"{down(s['holds'])} of {s['claim_runs']}" if "claim_runs" in s else f"{s['holds']:.0%} of"
+            t += f"; \"{spec['holds']}\" in {often} runs ({s['holds95'][0]:.0%} to {s['holds95'][1]:.0%}), needs {down(spec.get('need', 0.95))}"
+        elif "holds" in s:
+            t += f"; \"{spec['holds']}\" " + ("holds" if s["holds"] else "does not hold")
         out.append(t)
     return out
 
@@ -724,7 +774,8 @@ def cmd_check(a):
     many = len(base["arms"]) > 1
 
     def block(title, v):
-        where = v.get("caught_up", {})
+        doubt = {a: "if its claim holds" for a in v["ties"] if v["judged_by"] == "metric" and not v["claim"].get(a, True)}
+        where = {**doubt, **v.get("caught_up", {})}
         lead = f"- Best: {v['best']}" + (", not separable from " + ", ".join(f"{a} ({where[a]})" if a in where else str(a) for a in v["ties"]) if v["ties"] else "")
         lead += f"; no option meets the claim, so judged by how often it holds, then by {spec['metric']}" if v["judged_by"] == "holds" else f"; judged by {spec['metric']}" + " among the options that meet the claim" * bool(v["claim"])
         twins = [f"- {b} gives exactly the same output as {a} in every run: two names for one thing, or an option the model ignores" for b, a in v["twins"].items()]
@@ -735,7 +786,14 @@ def cmd_check(a):
     if sizes:
         names = [*(["Best"] if many else []), *(spec["metric"] if a is None else str(a) for a in base["arms"])]
         lines += ["", f"## {spec['metric']} at each step size", "", f"| Step | {' | '.join(names)} |", "|---" * (len(names) + 1) + "|"]
-        lines += [f"| {s['param']} {short(v)} | " + (f"{l['best']} | " if many else "") + " | ".join(about(x) + (f", holds {x['holds']:.0%}" if "holds95" in x else "" if "holds" not in x else ", holds" if x["holds"] else ", does not hold") for x in l["arms"].values()) + " |"
+
+        def cell(x):
+            if "claim_runs" in x:
+                return f"{about(x)}, holds {down(x['holds'])} of {x['claim_runs']} runs"
+            if "holds95" in x:
+                return f"{about(x)}, holds {x['holds']:.0%}"
+            return about(x) + ("" if "holds" not in x else ", holds" if x["holds"] else ", does not hold")
+        lines += [f"| {s['param']} {short(v)} | " + (f"{l['best']} | " if many else "") + " | ".join(map(cell, l["arms"].values())) + " |"
                   for s in sizes for v, l in zip(s["tried"], s["at"])]
     lines += ["", "## Assumptions", ""] + ([f"- {x}" for x in spec.get("assumptions", [])] or ["- none listed: add them to trust.json"])
     if m.nulls:
@@ -798,12 +856,10 @@ def cmd_sweep(a):
         idle = idle and alike(one, runs, [(rows[0][0][k], v) for k, v in over.items()], spec)
     need, meets = spec.get("need", 0.95), lambda s: s.get("holds", 1) >= need
     order = sorted((x for x in rows if meets(x[1])), key=lambda x: ((x[0][edge] if a.largest else -x[0][edge]) if edge else 0, sign * x[1]["mean"]), reverse=True)
-    pick, tried, ties, looked, usual = None, [], [], len(order), min(need, 0.95)
+    pick, tried, ties, looked = None, [], [], len(order)
     more = lambda over, used: m.many([arm], range(first + 100000 + used, first + 100000 + used + 2 * n), over)[arm]  # on seeds this setting has not seen
     # Some of many settings hold by luck, so the more there are, the more runs the pick has to hold in. Its first ones count, as every setting had them.
-    # One that in truth holds in fewer than `low` of the runs, with 30 seeds 92% where 95% are needed, then wins 1 sweep in 20 at most.
-    low = need - 0.6 * math.sqrt(usual * (1 - usual) / n)
-    sure = lambda a, b: span((a["holds"] * n + b["holds"] * b["n"]) / (n + b["n"]), n + b["n"], 0.1 / len(rows))[0] >= low
+    sure = lambda a, b: not lacking(a["holds"] * n + b["holds"] * b["n"], n + b["n"], need, n, len(rows))
     while order and not pick:  # five at a time; the winner is the best on fresh seeds, not the luckiest on the first ones
         few = [x for x in order if not edge or x[0][edge] == order[0][0][edge]][:5]
         order, got = [x for x in order if x not in few], {}
@@ -830,15 +886,18 @@ def cmd_sweep(a):
              "every seed gives exactly the same output, so {seed} may not reach the generator" if n > 1 and not m.fixed and not m.lucky else ""]
     t = pick or max(tried or [{"set": o, "fresh": s} for o, s in rows], key=lambda x: x["fresh"].get("holds", 1))  # or what came nearest
     f, was = t["fresh"], tried[0] if tried else None
-    held = lambda s, form: form.format(f"holds {s['holds']:.1%} ({s['holds95'][0]:.0%} to {s['holds95'][1]:.0%})") if "holds95" in s else ""
+    held = lambda s, form: form.format(f"holds {down(s['holds'])} ({s['holds95'][0]:.0%} to {s['holds95'][1]:.0%})") if "holds95" in s else ""
     if pick:
-        notes += [f"{was['set']} looked best first" + (f" ({short(was['first']['mean'])}) but gave {short(was['fresh']['mean'])}" if meets(was["fresh"]) else f", but the claim held in only {was['fresh']['holds']:.1%} of the runs") +
+        notes += [f"{was['set']} looked best first" + (f" ({short(was['first']['mean'])}) but gave {short(was['fresh']['mean'])}" if meets(was["fresh"])
+                                                       else f", but the claim held in only {down(was['fresh']['holds'])} of the runs") +
                   f" on fresh seeds; {len(tried)} of {len(rows)} settings were tried on them" if was is not pick else "",
-                  f"pick {t['set']}: " + ("" if m.fixed else f"on {f['n']} fresh seeds ") + f"{spec['metric']} {about(f)}" + held(f, f", {{}}, needs {need:.0%}"),
+                  f"pick {t['set']}: " + ("" if m.fixed else f"on {f['n']} fresh seeds ") +
+                  f"{spec['metric']} {about(f)}" + held(f, f", {{}}, needs {down(need)}"),
                   f"not separable from {', '.join(str(tried[i]['set']) + held(tried[i]['fresh'], ', which {}') for i in ties)} on these seeds" if ties else "",
                   f"{edge}={t['set'][edge]} is the {end} value tried, so the limit may lie beyond it" if edge and t["set"][edge] == (max if a.largest else min)(grid[edge]) else ""]
     else:
-        notes += [f"no setting holds in {need:.0%} of runs" + (f": of {len(rows)} settings {looked} met the claim on the first {n} seeds, none of them on fresh ones" if tried else ""),
+        notes += [f"no setting holds in {down(need)} of runs" +
+                  (f": of {len(rows)} settings {looked} met the claim on the first {n} seeds, none of them on fresh ones" if tried else ""),
                   f"{t['set']} came nearest: it {held(f, '{}')}" + (", so more seeds may show that it is enough" if f["holds95"][1] >= need else "") if f["holds"] else ""]
     print("\n".join(filter(None, notes)))
     return 0 if pick else 1
