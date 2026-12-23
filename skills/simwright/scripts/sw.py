@@ -813,7 +813,7 @@ def cmd_sweep(a):
         vals = {i: [sign * r[spec["metric"]] for r in got[i]] for i in got if meets(tried[i]["fresh"])}
         while vals and not pick:
             top = max(vals, key=lambda i: st.mean(vals[i]))
-            ties = [tried[i]["set"] for i in vals if i != top and lead(vals[top], vals[i], 0.05 / len(vals) / (len(vals) - 1))[2] <= 0]
+            ties = [i for i in vals if i != top and lead(vals[top], vals[i], 0.05 / len(vals) / (len(vals) - 1))[2] <= 0]
             t = tried[top]
             while "holds95" in t["fresh"] and meets(t["fresh"]) and not sure(t["first"], t["fresh"]):
                 got[top] += more(t["set"], t["fresh"]["n"])
@@ -821,7 +821,7 @@ def cmd_sweep(a):
             pick = t if meets(t["fresh"]) else None
             vals.pop(top)
     out = {"question": spec["question"], "grid": [{"set": o, **{k: s[k] for k in ("mean", "sd", "p10", "min", "holds") if k in s}} for o, s in rows],
-           "pick": pick, "not_separable_from": ties, "tried_on_fresh_seeds": len(tried), "need": need if spec.get("holds") else None, "arm": None if "arm" in grid else arm, "runs": m.runs}
+           "pick": pick, "not_separable_from": [tried[i]["set"] for i in ties], "tried_on_fresh_seeds": len(tried), "need": need if spec.get("holds") else None, "arm": None if "arm" in grid else arm, "runs": m.runs}
     if a.json:
         pathlib.Path(a.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     for o, s in rows:
@@ -830,16 +830,16 @@ def cmd_sweep(a):
              "every seed gives exactly the same output, so {seed} may not reach the generator" if n > 1 and not m.fixed and not m.lucky else ""]
     t = pick or max(tried or [{"set": o, "fresh": s} for o, s in rows], key=lambda x: x["fresh"].get("holds", 1))  # or what came nearest
     f, was = t["fresh"], tried[0] if tried else None
-    held = f"holds {f['holds']:.1%} ({f['holds95'][0]:.0%} to {f['holds95'][1]:.0%})" if "holds95" in f else ""
+    held = lambda s, form: form.format(f"holds {s['holds']:.1%} ({s['holds95'][0]:.0%} to {s['holds95'][1]:.0%})") if "holds95" in s else ""
     if pick:
         notes += [f"{was['set']} looked best first" + (f" ({short(was['first']['mean'])}) but gave {short(was['fresh']['mean'])}" if meets(was["fresh"]) else f", but the claim held in only {was['fresh']['holds']:.1%} of the runs") +
                   f" on fresh seeds; {len(tried)} of {len(rows)} settings were tried on them" if was is not pick else "",
-                  f"pick {t['set']}: " + ("" if m.fixed else f"on {f['n']} fresh seeds ") + f"{spec['metric']} {about(f)}" + (f", {held}, needs {need:.0%}" if held else ""),
-                  f"not separable from {', '.join(map(str, ties))} on these seeds" if ties else "",
+                  f"pick {t['set']}: " + ("" if m.fixed else f"on {f['n']} fresh seeds ") + f"{spec['metric']} {about(f)}" + held(f, f", {{}}, needs {need:.0%}"),
+                  f"not separable from {', '.join(str(tried[i]['set']) + held(tried[i]['fresh'], ', which {}') for i in ties)} on these seeds" if ties else "",
                   f"{edge}={t['set'][edge]} is the {end} value tried, so the limit may lie beyond it" if edge and t["set"][edge] == (max if a.largest else min)(grid[edge]) else ""]
     else:
         notes += [f"no setting holds in {need:.0%} of runs" + (f": of {len(rows)} settings {looked} met the claim on the first {n} seeds, none of them on fresh ones" if tried else ""),
-                  f"{t['set']} came nearest: it {held}" + (", so more seeds may show that it is enough" if f["holds95"][1] >= need else "") if held and f["holds"] else ""]
+                  f"{t['set']} came nearest: it {held(f, '{}')}" + (", so more seeds may show that it is enough" if f["holds95"][1] >= need else "") if f["holds"] else ""]
     print("\n".join(filter(None, notes)))
     return 0 if pick else 1
 
