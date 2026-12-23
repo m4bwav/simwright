@@ -1084,6 +1084,33 @@ class Comparing(unittest.TestCase):
         for fails, best, ties in ((15, "B", ()), (2, "B", ("C",)), (1, "C", ())):  # C breaks its claim in so many of 30 runs; 28 of 30 may be 95%
             self.assertEqual(self.best(lambda r, seed, now: {"x": x[now["arm"]] + r.gauss(0, 5), "ok": now["arm"] != "C" or seed > fails}, among, ties, holds="ok == 1"), best)
 
+    def test_the_best_option_does_not_hold_its_claim_by_luck(self):
+        """C earns most and holds in 29 of its 30 runs. Whether that was luck is seen on seeds nobody has used: there it fails once in `late` runs."""
+        x = {"A": 100, "B": 110, "C": 130}
+        for late, best, ties, says in ((5, "B", [], r"- C: .* in 8\d\.\d% of \d\d runs \(.*\), needs 95%"), (13, "B", ["C"], r"- Best: B, not separable from C \(if its claim holds\); judged by x among"),
+                                       (10 ** 6, "C", [], r"- C: .* in 98\.7% of 82 runs \(9\d% to 100%\), needs 95%")):
+            _, rep, out = self.go(lambda r, seed, now: {"x": x[now["arm"]] + r.gauss(0, 5), "ok": now["arm"] != "C" or (seed != 7 if seed <= 30 else seed % late > 0)},
+                                  arms=["A", "B", "C"], steps="no step", holds="ok == 1")
+            self.assertEqual((rep["result"]["best"], rep["result"]["ties"]), (best, ties), out)
+            self.assertRegex(out, says)
+            self.assertIn("30 seeds per arm, and ", rep["checks"]["seeds"]["says"])
+
+    def test_a_clear_winner_takes_few_more_runs(self):
+        for spec, more in (({}, 27), ({"seeds": 100}, 0), ({"seeds": 6}, 0), ({"holds": None}, 0), ({"arms": ["C"]}, 0), ({"need": .5}, 0)):  # a draft is no answer anyway
+            spec = {"arms": ["A", "B", "C"], "holds": "ok == 1", "seeds": 30, **spec}
+            _, rep, out = self.go(lambda r, seed, now: {"x": "ABC".index(now["arm"]) * 20 + r.gauss(0, 5), "ok": 1, "seen": seed}, steps="no step", **spec)
+            self.assertEqual((rep["result"]["best"], rep["result"]["arms"]["C"].get("claim_runs", 0)), ("C", more and 30 + more), out)
+
+    def test_a_model_with_a_limited_number_of_seeds(self):
+        """A seed may be a year of the past, and there are no more of them than the trust file names."""
+        def model(r, seed, now):
+            if seed > 30:
+                raise sw.Bad("the model stopped with exit code 1: python model.py --year 31\nIndexError")
+            return {"x": (120 if now["arm"] == "A" else 100) + r.gauss(0, 5), "ok": 1}
+        code, rep, out = self.go(model, arms=["A", "B"], steps="no step", holds="ok == 1")
+        self.assertEqual((code, rep["result"]["best"]), (0, "A"), out)
+        self.assertIn("the claim of A may hold by luck, because no other seeds could be tried: the model stopped with exit code 1: python model.py --year 31 |", out)
+
     def test_the_claim_decides_when_no_option_meets_it(self):
         x, none = {"A": 500, "B": 100, "C": 300}, "no option meets the claim, so judged by how often it holds, then by x"
         for tenths, best in (({"A": 2, "B": 8, "C": 2}, "B"), ({"A": 0, "B": 0, "C": 0}, "A")):
