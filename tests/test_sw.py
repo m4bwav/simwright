@@ -1332,9 +1332,9 @@ class Comparing(unittest.TestCase):
             for arms in ((200, 300, 400), (0, 300, 400)):
                 got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + more * dt), "ok": 1, "low": 300 * luck - dt}, arms)
                 self.assertEqual(got, {"300": arms[0], "400": arms[0]}, out)
-            for low in ({"low": 300}, {}):  # without luck the price may be all that a smaller step changes
-                got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + more * dt), "ok": 1, **low}, seeds="no randomness")
-                self.assertEqual(got, {"300": 200, "400": 200}, out)
+            for less in (1, 0):  # without luck the price may be all that a smaller step changes, but its dust alone says nothing
+                got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + more * dt), "ok": 1, "low": 300 - less * dt}, seeds="no randomness")
+                self.assertEqual(got, {"300": 200, "400": 200} if less or more > 1e-9 else {}, out)
         got, out = twins(lambda a, luck, dt: {"x": 1.5 * a * (1 + 1e-13 * luck), "ok": 1, "low": 300 * luck - dt})
         self.assertEqual(got, {"300": 200, "400": 200}, out)
         self.assertIn("output in every run but for x, which luck never changes", out)
@@ -1343,8 +1343,11 @@ class Comparing(unittest.TestCase):
             self.assertEqual(got, {"300": 200, "400": 200}, out)
         # results: the step changes them by another share for each option, or only for one
         self.assertEqual(twins(lambda a, luck, dt: {"x": a * (3 - a * dt / 4000), "ok": 1, "rain": luck})[0], {})
-        for less in (1e-4, 1):  # a tank with an exact step, and one with a coarse one; nothing else that is printed shows the option
-            got, out = twins(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": a - 100 - less * dt, "rain": 80 + dt}, seeds="no randomness")
+        got, out = twins(lambda a, luck, dt: {"x": max(0, 350 - a) * (1 + 1e-13 * dt), "ok": 1}, seeds="no randomness")
+        self.assertEqual((got, "| options |" in out), ({}, False), "constant flows are exact at every step size")
+        # tanks with a fine step, a finer one and a coarse one, and one in whole litres; nothing else that is printed shows the option
+        for low in (lambda a, dt: a - 100 - 1e-4 * dt, lambda a, dt: (a - 100) * (1 + 1e-11 * a * dt), lambda a, dt: a - 100 - dt, lambda a, dt: round(20 * a - 3800 - 3 * dt)):
+            got, out = twins(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": low(a, dt), "rain": 80 + dt}, seeds="no randomness")
             self.assertEqual(got, {}, out)
         self.assertEqual(twins(lambda a, luck, dt: {"x": 900 * (a > 0), "ok": 1, "spoiled": (a == 0) * (40 - 3 * dt), "rain": luck}, (0, 1))[0], {})
         self.assertEqual(twins(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "rain": luck, "late": (a == 300) * (9 + dt)})[0], {"400": 200})

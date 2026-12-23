@@ -406,10 +406,11 @@ def telling(moved, m, spec, runs):
 
 def added_up(ends):
     """Does a smaller step change a number, (before, after) for each option, by the same share for all, as far as its digits show? So it
-    changes a price that is added up day by day, by dust or one step more. An option that costs nothing cannot show a share."""
-    shares, digits = [q / p if p else 1 + q for p, q in ends if p or q], [decimal.Decimal(f"{x:.10g}").as_tuple().exponent for e in ends for x in e]
-    same = max(shares) - min(shares) <= 2 * 10.0 ** min(digits) / min(abs(p) for p, _ in ends if p)
-    return same and (len(shares) == len(ends) or abs(shares[0] - 1) < 0.01)
+    changes a price added up day by day, if the run ends a step later. What is free shows no share."""
+    unit = 10.0 ** min(decimal.Decimal(f"{x:.11g}").as_tuple().exponent for e in ends for x in e)
+    shares = [(q / p, unit / abs(p)) if p else (1 + q, 0) for p, q in ends if p or q]
+    same = max(s - blur for s, blur in shares) <= min(s + blur for s, blur in shares)
+    return same and (len(shares) == len(ends) or abs(shares[0][0] - 1) < 0.01)
 
 
 def but_for(names):
@@ -527,10 +528,12 @@ def run_checks(spec, folder):
             if len(levels) < 2:
                 raise Bad(f"step '{s['param']}' = {s['value']} cannot go to a smaller whole number: none from 2 to a million divides it")
             last = levels[-1][1]
-            for k in {s["param"], *felt}:  # the step is the same for every option, but shows that something moved
+            for k in felt:
                 ends = [(x[0].get(k, 0), last["_rows"][a][0].get(k, 0)) for a, x in base_runs.items()]
-                if idle or len({p for p, _ in ends}) == 1 or not added_up(ends):
-                    (echoes if idle else stepped).add(k)
+                if idle:
+                    echoes.add(k)
+                elif not all(math.isclose(p, q, rel_tol=1e-9) for p, q in ends):  # by more than dust
+                    stepped |= {s["param"]} if len({p for p, _ in ends}) > 1 and added_up(ends) else {k}
             turned, moved, maybe, near, hidden = differs(base, last, spec, looks)
             why, still = turned + moved + maybe, any(differs(levels[-2][1], last, spec, looks)[:3])
             odd = [] if why or len(levels) < 3 else sum(differs(base, levels[1][1], spec, 10 * looks)[:2], [])  # for a tenth of the luck
@@ -574,7 +577,7 @@ def run_checks(spec, folder):
                 one = firsts.setdefault(a, rows)
                 lucky = lucky or m.moved or len(one) != len(rows) or differing(one, rows, [(str(first), str(s))], spec)
                 for led in spec.get("ledgers", []):
-                    if len(rows) <= ("start" not in led):  # one run without an event is fine, all of them are not
+                    if len(rows) <= ("start" not in led):  # one run without events is fine, not all of them
                         continue
                     compared.add(led["stock"])
                     bad = balance(rows, led, hazy)
@@ -666,7 +669,7 @@ def run_checks(spec, folder):
         gap = lambda k: {short(q.get(k, 0) - p.get(k, 0), 6) for p, q in zip(x, y)}
         if not told:
             base["twins"].setdefault(b, a)
-            names |= felt  # what differs all the same
+            names |= felt
         elif all(len(gap(k)) == 1 < len({p.get(k) for p in x}) for k in told):  # luck moves both, but never the gap
             base["shifted"].setdefault(b, (a, ", ".join(sorted(told))))
     base["twins_differ_in"] = sorted(names)
