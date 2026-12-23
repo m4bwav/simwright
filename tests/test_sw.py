@@ -1316,6 +1316,7 @@ class Comparing(unittest.TestCase):
         check(lambda a, luck, dt: {"x": 1.5 * a, "ok": a > 200, "rain": luck}, {"400": 300})
         check(lambda a, luck, dt: {"x": 900 / a, "rain": luck}, {}, holds=None)
         check(lambda a, luck, dt: {"x": 900 / a}, {}, holds="x < 9")
+        check(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": a * luck}, {}, seeds=1)  # one seed does not tell what luck changes
         # without luck a smaller step can show it, and without a step nothing can. That the model prints the step is no help
         for steps, twins in ((self.DT, every), ("no step", {})):
             check(lambda a, luck, dt: {"x": 1.5 * a, "ok": 1, "low": 120 - 5 * dt}, twins, steps=steps, seeds="no randomness")

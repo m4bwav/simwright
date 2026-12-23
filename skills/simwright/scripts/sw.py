@@ -393,12 +393,14 @@ def changes(x, y):
     return sorted({k for a in y for p, q in zip(x[a], y[a]) for k in {*p, *q} if p.get(k) != q.get(k)})
 
 
-def telling(moved, m, spec, firsts):
-    """The numbers that show whether a model uses its options, given the first run of each: what luck or a smaller step has `moved`, the yes
-    or no of a claim or, without a claim, the metric. A price shows nothing: a model that ignores the option prints it too."""
+def telling(moved, m, spec, runs):
+    """The numbers that show whether a model uses its options, given the runs of each: what luck or a smaller step has `moved`, the yes or
+    no of a claim or, without a claim, the metric. A price shows nothing: a model that ignores the option prints it too."""
     claim = names_in(spec.get("holds"))
-    asked = {k: {r.get(k) for r in firsts} for k in claim or [spec["metric"]] if k in firsts[0] and k not in m.settings}
-    return moved | {k for k, v in asked.items() if not claim or len(v) == 1 or v <= {0, 1}} if moved or not m.fixed else set()
+    asked = {k: {r[0].get(k) for r in runs} for k in claim or [spec["metric"]] if k in runs[0][0] and k not in m.settings}
+    if not moved and (m.fixed or len(runs[0]) == 1):
+        return set()
+    return moved | {k for k, v in asked.items() if not claim or len(v) == 1 or v <= {0, 1}}
 
 
 def but_for(names):
@@ -645,7 +647,7 @@ def run_checks(spec, folder):
     base["caught_up"] = {a: where for a, where in later.items() if a not in base["ties"]}
     base["ties"] += base["caught_up"]
     base["twins"], base["shifted"], names = {}, {}, set()
-    show = telling(m.moved | stepped, m, spec, [rows[0] for rows in base_runs.values()])
+    show = telling(m.moved | stepped, m, spec, [*base_runs.values()])
     for (a, x), (b, y) in itertools.combinations(base_runs.items(), 2):
         felt = differing(x, y, [(a, b)], spec)
         told = show & felt if show else felt
@@ -917,7 +919,7 @@ def cmd_sweep(a):
         runs = m.many([arm], range(first, first + n), over)[arm]
         rows.append((over, summary(runs, spec)))
         one = runs if len(rows) == 1 else one
-        firsts.append(runs[0])
+        firsts.append(runs[:2])
         felt |= differing(one, runs, [(rows[0][0][k], v) for k, v in over.items()], spec)
     show = telling(m.moved, m, spec, firsts)
     need, meets = spec.get("need", 0.95), lambda s: s.get("holds", 1) >= need
