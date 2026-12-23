@@ -624,7 +624,7 @@ def run_checks(spec, folder):
         res["seeds"] = {"pass": True, "says": f"two runs agree; there is no randomness, says the model's author: {spec['seeds']}"}
     elif n > 1 and not m.lucky:
         rare = only_yes_or_no()
-        says = BARE * rare + "every seed gives exactly the same output. Either {seed} never "
+        says = (BARE if rare else "") + "every seed gives exactly the same output. Either {seed} never "
         says += "reaches the generator, or luck changes no number that is printed: then print one that it does change. If the model has no "
         says += "randomness, say so in words: \"seeds\": \"no randomness, because ...\""
         res["seeds"] = {"pass": None if rare and not draft else False, "says": "; ".join(filter(None, [says, draft]))}
