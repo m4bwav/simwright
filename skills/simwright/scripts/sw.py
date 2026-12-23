@@ -174,20 +174,21 @@ def summary(rows, spec, more=()):
 def verdict(runs, spec, like=None, more=None):
     """The conclusion the model supports: the leading option with its ties, and which options meet the claim. Among those that meet it the
     metric decides; when none does, how often it holds, then the metric. `more` has further runs of some options, for their claim only.
-    `like` is the verdict that this one will be compared with: it keeps that yardstick, and what failed on further runs there fails here."""
+    `like` is the verdict that this one will be compared with: it keeps that yardstick, and what further runs showed there counts here."""
     sums, pairs = {a: summary(r, spec, (more or {}).get(a, ())) for a, r in runs.items()}, max(1, len(runs) * (len(runs) - 1))
     sign, need = -1 if spec.get("better") == "lower" else 1, spec.get("need", 0.95)
     vals = {a: [r[spec["metric"]] for r in rows] for a, rows in runs.items()}
     good = {a: [sign * x for x in v] for a, v in vals.items()}
     held = {a: [float(bool(evaluate(spec["holds"], r))) for r in rows] for a, rows in runs.items()} if spec.get("holds") else {}
-    claim = {a: sums[a]["holds"] >= need for a in held}
+    claim, often = {a: sums[a]["holds"] >= need for a in held}, {a: sums[a]["holds"] for a in held}
     if like:
         claim.update({a: False for a, s in like["arms"].items() if "claim_runs" in s and not like["claim"][a]})
+        often = {a: p + (like["arms"][a]["holds"] - st.mean(like["_held"][a])) for a, p in often.items()}
     by = like["judged_by"] if like else "holds" if held and not any(claim.values()) else "metric"
     score = held if by == "holds" else good
     # an option that misses the claim, but not by more than luck explains, stays in the contest
     pool = [a for a in runs if by == "holds" or claim.get(a, True) or sums[a].get("holds95", [0, 0])[1] >= need] or list(runs)
-    top = max([a for a in pool if claim.get(a, True)] or pool, key=lambda a: (sums[a]["holds"] if by == "holds" else 0, st.mean(good[a])))
+    top = max([a for a in pool if claim.get(a, True)] or pool, key=lambda a: (often[a] if by == "holds" else 0, st.mean(good[a])))
     ties = [a for a in pool if a != top and lead(*((good[top], good[a]) if score[top] == score[a] else (score[top], score[a])), 0.05 / pairs)[2] <= 0]
     twins = {}  # options whose every run is the same as another's
     for a, b in itertools.combinations(runs, 2):
@@ -422,7 +423,7 @@ def sizes(step):
 
 def tried_further(m, runs, spec):
     """The verdict on these runs, once the best option has shown on further seeds that its claim holds: it was picked for looking best, and may
-    hold it by luck. If it fails there, the next best gets its turn. Also what to say about the seeds."""
+    hold it by luck. If it fails there, the next best gets its turn. Also what to say about these seeds, and why there were no more of them."""
     base, more, stuck, need = verdict(runs, spec), {}, "", spec.get("need", 0.95)
     first, n = spec.get("first_seed", 1), len(runs[base["best"]])
     while base["claim"][base["best"]]:
@@ -434,11 +435,11 @@ def tried_further(m, runs, spec):
         try:  # all of them at once: every look between is one more chance to fail by luck
             more[a] = more.get(a, []) + m.many([a], range(first + tried, first + tried + lack))[a]
         except Bad as e:  # a seed may be a year of the past, and there are no more of them
-            stuck = f"; the claim of arm {a} may hold by luck, because it could not be tried on more seeds: {str(e).splitlines()[0]}"
+            stuck = f"the claim of arm {a} may hold by luck, because it could not be tried on more seeds: {str(e).splitlines()[0]}"
             break
         base = verdict(runs, spec, more=more)
     counts = ", ".join(f"{len(rows)} more for arm {a}" for a, rows in more.items())
-    return base, (f", and {counts}: what looks best may hold its claim by luck" if more else "") + stuck
+    return base, f", and {counts}, because what looks best may hold its claim by luck" if more else "", stuck
 
 
 def run_checks(spec, folder):
@@ -463,7 +464,7 @@ def run_checks(spec, folder):
     advice = "; use --seeds 6 while drafting, or speed the model up" if guess > 60 else ""
     print(f"about {total} runs at {one:.2g} s each, roughly {guess:.0f} s{longer}{advice}", file=sys.stderr, flush=True)
     base_runs = m.many(arms, seeds)
-    base, further = tried_further(m, base_runs, spec) if choice else (verdict(base_runs, spec), "")
+    base, further, stuck = tried_further(m, base_runs, spec) if choice else (verdict(base_runs, spec), "", "")
 
     def normal(runs, now, rule="", step=False):
         """Is this the output of the normal run again, although the settings changed to `now`?"""
@@ -608,8 +609,8 @@ def run_checks(spec, folder):
         res["seeds"] = {"pass": False, "says": "every seed gives exactly the same output. Either {seed} never reaches the generator, or no number printed depends on luck: then print one that does. If the model has no randomness, say so in words: \"seeds\": \"no randomness, because ...\""}
     else:
         same = unmoved(changes({a: r[:1] * n for a, r in base_runs.items()}, base_runs), "with every seed", spec) if n > 1 else ""
-        notes = [f"{n} seeds per arm{further}", "" if n >= 20 else "a draft, use 20 or more for an answer", same]
-        res["seeds"] = {"pass": n >= 20, "says": "; ".join(filter(None, notes))}
+        notes = [f"{n} seeds per arm{further}", stuck, "" if n >= 20 else "a draft, use 20 or more for an answer", same]
+        res["seeds"] = {"pass": None if stuck else n >= 20, "says": "; ".join(filter(None, notes))}
 
     base["caught_up"] = {a: where for a, where in later.items() if a not in base["ties"]}
     base["ties"] += base["caught_up"]
@@ -729,6 +730,19 @@ def say(v, spec):
     return out
 
 
+def yardstick(v, spec, first):
+    """How the best option was judged, in words. A smaller step keeps the yardstick of the `first` one, whatever the claims do there."""
+    met = any(v["claim"].values())
+    if v["judged_by"] == "metric":
+        among = " among the options that meet the claim" if met else ", though no option met the claim here"
+        return f"judged by {spec['metric']}" + (among if v["claim"] else "")
+    if not first:
+        return f"judged by how often the claim holds, then by {spec['metric']}"
+    perhaps = any(s.get("holds95", [0, 0])[1] >= spec.get("need", 0.95) for s in v["arms"].values())
+    none = "no option met the claim in these runs, but more seeds may show that one does;" if perhaps else "no option meets the claim, so"
+    return f"{none} judged by how often it holds, then by {spec['metric']}"
+
+
 def clear(out):
     """Remove the last report, or a run that is refused leaves its verdict standing. A file that is not ours is never touched."""
     old = [f for f in (out / "report.md", out / "report.json") if f.is_file()]
@@ -777,7 +791,7 @@ def cmd_check(a):
         doubt = {a: "if its claim holds" for a in v["ties"] if v["judged_by"] == "metric" and not v["claim"].get(a, True)}
         where = {**doubt, **v.get("caught_up", {})}
         lead = f"- Best: {v['best']}" + (", not separable from " + ", ".join(f"{a} ({where[a]})" if a in where else str(a) for a in v["ties"]) if v["ties"] else "")
-        lead += f"; no option meets the claim, so judged by how often it holds, then by {spec['metric']}" if v["judged_by"] == "holds" else f"; judged by {spec['metric']}" + " among the options that meet the claim" * bool(v["claim"])
+        lead += f"; {yardstick(v, spec, v is base)}"
         twins = [f"- {b} gives exactly the same output as {a} in every run: two names for one thing, or an option the model ignores" for b, a in v["twins"].items()]
         return ["", f"## {title}", ""] + ([lead] if many else []) + twins + [f"- {x}" for x in say(v, spec)]
     lines += block("Result as the model stands", base)
