@@ -476,13 +476,9 @@ def run_checks(spec, folder):
     def only_yes_or_no():
         """Do the normal runs print nothing but yes or no, as 0 and 1 or 0 and 100? Then all of them often agree by chance, and that
         they do says nothing about a setting. A number that nothing asks for does not count when it repeats one."""
-        seen, asked = {}, {spec["metric"], *names_in(spec.get("holds"))}
-        for a, rows in base_runs.items():
-            for s, row in zip(seeds, rows):
-                for k, v in row.items():
-                    if k in asked or k not in echoes and v not in (a, s, *m.base.values()):
-                        seen.setdefault(k, set()).add(v)
-        return all(v <= {0, 1} or v <= {0, 100} for v in seen.values())
+        asked = {spec["metric"], *names_in(spec.get("holds"))}
+        return {v for a, rows in base_runs.items() for s, row in zip(seeds, rows) for k, v in row.items()
+                if k in asked or k not in echoes and v not in (a, s, *m.base.values())} <= {0, 1, 100}
 
     again = m.many(arms, seeds[:2])
     off = changes(base_runs, again)
