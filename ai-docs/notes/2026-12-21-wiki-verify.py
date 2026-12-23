@@ -98,3 +98,64 @@ case("one-at-a-time", "python sw.py check faults/notes.json --out faults/notes")
 case("err-unwired", "python sw.py check faults/unwired.json --out faults/unwired")
 case("err-percent", "python sw.py check faults/percent.json --out faults/percent")
 case("err-crash", "python sw.py check faults/crash.json --out faults/crash")
+
+# Which rain tank is the cheapest that is hardly ever empty? One option is clear, then none is, then there are no more seeds.
+(work / "tank").mkdir()
+(work / "tank/tank.py").write_text('''"""The rain tank of a mountain hut, in a season of 120 days."""
+import argparse, json, random
+
+a = argparse.ArgumentParser()
+a.add_argument("--seed", type=int, default=1)
+a.add_argument("--litres", type=float, default=10000)
+a.add_argument("--dt", type=float, default=0.25)
+p = a.parse_args()
+luck, water, empty = random.Random(p.seed), p.litres, 0.0
+for day in range(120):
+    rain = luck.expovariate(1 / 840) if luck.random() < 0.32 else 0.0
+    need = 28 * luck.randint(2, 14)
+    for _ in range(round(1 / p.dt)):
+        water += (rain - need) * p.dt
+        empty += p.dt * (water < 0)
+        water = min(p.litres, max(0.0, water))
+print(json.dumps({"cost": 400 + 0.11 * p.litres, "empty_days": empty, "left": round(water, 3)}))
+''', encoding="utf-8")
+(work / "tank/years.py").write_text('''"""The same with the longest dry spell of each year from 1996 to 2025, in days."""
+import json, sys
+
+SPELL = [22, 31, 17, 25, 36, 20, 28, 33, 19, 24, 38, 27, 21, 30, 16, 35, 23, 29, 26, 18, 34, 22, 40, 25, 31, 20, 27, 37, 24, 32]
+year, litres = int(sys.argv[1]), float(sys.argv[2])
+if not 1996 <= year <= 2025:
+    sys.exit(f"no weather for {year}")
+print(json.dumps({"cost": 400 + 0.11 * litres, "empty_days": max(0, SPELL[year - 1996] - litres / 224)}))
+''', encoding="utf-8")
+tank = {"question": "Which is the cheapest tank that is never empty in 95 of 100 seasons?", "run": "python tank.py --seed {seed} --litres {arm} --dt {dt}",
+        "metric": "cost", "better": "lower", "holds": "empty_days == 0", "steps": [{"param": "dt", "value": 0.25}]}
+years = {**tank, "run": "python years.py {seed} {arm}", "steps": "one number a year", "first_seed": 1996, "arms": ["8000", "10000"]}
+for file, spec in (("tanks", {**tank, "arms": ["8000", "9000", "10000"]}), ("near", {**tank, "arms": ["8800", "9000"]}), ("small", {**tank, "arms": ["5000", "6000"]}),
+                   ("years", years), ("years90", {**years, "need": 0.9})):
+    (work / f"tank/{file}.json").write_text(json.dumps(spec, indent=1), encoding="utf-8")
+    case(f"tank-{file}", f"python sw.py check tank/{file}.json --out tank/{file}")
+case("tank-near-300", "python sw.py check tank/near.json --out tank/near --seeds 300")
+
+# A sweep whose best setting fails on fresh seeds, and one in which none is good enough.
+case("sweep-lucky", "python sw.py sweep flows/trust.json --set harvest=0.5,0.51,0.52,0.53,0.54,0.55,0.56 --largest harvest")
+case("sweep-none", "python sw.py sweep flows/trust.json --set harvest=0.54,0.55,0.56 --largest harvest")
+
+# The trace of the fish stock with fewer digits: one decimal, two digits, whole numbers.
+case("trace-fish", "python flows/model.py --seed 1 --trace fish.csv")
+head, *rows = [x.split(",") for x in (work / "fish.csv").read_text(encoding="utf-8").split()]
+for file, form in (("one", ".1f"), ("two", ".2g"), ("whole", ".0f")):
+    (work / f"{file}.csv").write_text("\n".join([",".join(head)] + [",".join([r[0], *(format(float(x), form) for x in r[1:])]) for r in rows]), encoding="utf-8")
+    case(f"ledger-{file}", f"python sw.py ledger {file}.csv --stock fish --in growth --out catch --start 400")
+
+(work / "faults/digits.py").write_text((work / "faults/model.py").read_text(encoding="utf-8").replace(
+    "w.writerows(rows)", "w.writerows({k: format(v, '.2g') for k, v in r.items()} for r in rows)"), encoding="utf-8")
+(work / "faults/digits.json").write_text(json.dumps({**flows, "run": flows["run"].replace("model.py", "digits.py")}, indent=1), encoding="utf-8")
+case("cannot-tell-digits", "python sw.py check faults/digits.json --out faults/digits")
+
+(work / "alone").mkdir()
+shutil.copy(SW, work / "alone/sw.py")
+case("err-alone", "python alone/sw.py known")
+(work / "faults/dose.py").write_text("import json, random, sys\nprint(json.dumps({'dose': random.Random(int(sys.argv[1])).gauss(4e-12, 1e-13)}))\n", encoding="utf-8")
+(work / "faults/dose.json").write_text(json.dumps({**short, "run": "python dose.py {seed}", "metric": "dose", "steps": "nothing is stepped"}, indent=1), encoding="utf-8")
+case("cannot-tell-scale", "python sw.py check faults/dose.json --out faults/dose")
