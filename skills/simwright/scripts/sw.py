@@ -533,7 +533,7 @@ def run_checks(spec, folder):
                 if idle:
                     echoes.add(k)
                 elif not all(math.isclose(p, q, rel_tol=1e-9) for p, q in ends):  # by more than dust
-                    stepped |= {s["param"]} if len({p for p, _ in ends}) > 1 and added_up(ends) else {k}
+                    stepped |= {s["param"]} if added_up(ends) else {k}
             turned, moved, maybe, near, hidden = differs(base, last, spec, looks)
             why, still = turned + moved + maybe, any(differs(levels[-2][1], last, spec, looks)[:3])
             odd = [] if why or len(levels) < 3 else sum(differs(base, levels[1][1], spec, 10 * looks)[:2], [])  # for a tenth of the luck
