@@ -183,7 +183,7 @@ def verdict(runs, spec, like=None, more=None):
     claim, often = {a: sums[a]["holds"] >= need for a in held}, {a: sums[a]["holds"] for a in held}
     if like:
         claim.update({a: False for a, s in like["arms"].items() if "claim_runs" in s and not like["claim"][a]})
-        often = {a: p + like["arms"][a]["holds"] - st.mean(like["_held"][a]) for a, p in often.items()}
+        often = {a: p + (like["arms"][a]["holds"] - st.mean(like["_held"][a])) for a, p in often.items()}
     by = like["judged_by"] if like else "holds" if held and not any(claim.values()) else "metric"
     score = held if by == "holds" else good
     # an option that misses the claim, but not by more than luck explains, stays in the contest

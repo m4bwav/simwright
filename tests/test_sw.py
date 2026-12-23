@@ -1119,6 +1119,15 @@ class Comparing(unittest.TestCase):
             self.assertRegex(out, rf"\| dt 1 \| {best} \|.*\n\| dt 0\.5 \| {best} \|.*\n\| dt 0\.25 \| {best} \|")
             self.assertIn("judged by how often it holds, then by x", out)
 
+    def test_two_that_hold_equally_often_at_a_smaller_step(self):
+        """The metric decides between them, not the rounding of 16/30 and 17/30 at the first step."""
+        first = {"A": 16, "B": 17}
+
+        def model(r, seed, now):
+            return {"x": (130 if now["arm"] == "B" else 100) + r.gauss(0, 5), "ok": seed <= (first[now["arm"]] if now["dt"] == 1 else 18)}
+        out = self.go(model, arms=["A", "B"], holds="ok == 1", steps=self.DT)[2]
+        self.assertRegex(out, r"\| dt 1 \| B \|.*\n\| dt 0\.5 \| B \|.*\n\| dt 0\.25 \| B \|")
+
     def test_what_is_said_about_the_claim_is_true(self):
         """An option that holds in 28 of 30 runs may well hold in 95%. A smaller step keeps the yardstick of the first one, whatever the claims do there."""
         def model(r, seed, now):
