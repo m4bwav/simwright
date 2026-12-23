@@ -148,6 +148,12 @@ for file, spec in (("ignored", {**tank, "run": "python ignored.py --seed {seed} 
     case(f"tank-{file}", f"python sw.py check tank/{file}.json --out tank/{file}")
 case("sweep-ignored", "python sw.py sweep tank/ignored.json --set arm=8000,10000")
 
+# A program of one's own: the example of the README, then the same with a balance.
+shutil.copytree(rel / "tests/fixtures/hens", work / "hens")
+case("hens-run", "node hens/hens.js 2 7")
+case("hens-check", "python sw.py check hens/trust.json")
+case("hens-balance", "python sw.py check hens/balance.json")
+
 # A sweep whose best setting fails on fresh seeds, and one in which none is good enough.
 case("sweep-lucky", "python sw.py sweep flows/trust.json --set harvest=0.5,0.51,0.52,0.53,0.54,0.55,0.56 --largest harvest")
 case("sweep-none", "python sw.py sweep flows/trust.json --set harvest=0.54,0.55,0.56 --largest harvest")

@@ -34,7 +34,7 @@ python simwright/skills/simwright/scripts/sw.py new village --kind agents
 python simwright/skills/simwright/scripts/sw.py check village/trust.json
 ```
 
-`new` writes `model.py` and `trust.json`. `check` runs the model under every check that `trust.json` declares and writes `report.md`, which also lists the checks that did not run.
+Below, `sw.py` stands for `python` with that path. `new` writes `model.py` and `trust.json`. `check` runs the model under every check that `trust.json` declares and writes `report.md`, which also lists the checks that did not run.
 
 ## Check a program you already have
 
@@ -59,7 +59,7 @@ Next to it goes a `trust.json`:
 }
 ```
 
-`sw.py check trust.json` plays 30 years or more for each option in `arms`. Among those that meet the rule in `holds`, the lowest `metric` wins:
+`sw.py check trust.json` plays 30 years or more for each option in `arms`. Among those that meet the rule in `holds`, the lowest `metric` wins. Leave `holds` out when nothing has to be met, as in "which price earns the most?"
 
 ```
 - Best: 8; judged by hens among the options that meet the claim
@@ -69,9 +69,10 @@ Next to it goes a `trust.json`:
 - 9: hens 9; "empty_days == 0" in 100% of runs (89% to 100%), needs 95%
 ```
 
-The verdict above it is CHECKS INCOMPLETE, because nothing has checked yet that no eggs appear from nowhere. The report names what is missing. Two things to know:
+The verdict above it is CHECKS INCOMPLETE, because nothing has checked yet that no eggs appear from nowhere. The report names what is missing. Three things to know:
 
 - `steps` says in words that a day is no approximation. A program that cuts time into pieces, such as an hour for a tank that fills all day, takes the piece from the command line too: `"steps": [{"param": "dt", "value": 1.0}]`, with `{dt}` in `run`.
+- The report says `not separable` when luck alone could explain which option comes out best. `sw.py check trust.json --seeds 200` plays more years.
 - JavaScript's `Math.random()` takes no seed. [The page for your own program](https://github.com/m4bwav/simwright/wiki/Your-own-program) has a generator to copy, and shows how to check the balance.
 
 The wiki explains [every key of trust.json](https://github.com/m4bwav/simwright/wiki/The-trust-file), [the report](https://github.com/m4bwav/simwright/wiki/Reading-the-report) and [the error messages](https://github.com/m4bwav/simwright/wiki/Troubleshooting).
