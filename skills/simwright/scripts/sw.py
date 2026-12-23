@@ -34,7 +34,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))  # some set-ups keep Python from looking beside the script
 try:
-    from sw_model import DUST, Bad, Model, alike, evaluate, is_rule, label, names_in, printed
+    from sw_model import DUST, Bad, Model, differing, evaluate, is_rule, label, names_in, printed
 except ModuleNotFoundError:
     print("sw.py: sw_model.py is missing; it belongs beside this file, so copy both", file=sys.stderr)
     sys.exit(2)
@@ -57,6 +57,7 @@ VERDICTS = ("DO NOT USE YET", "CHECKS INCOMPLETE", "PASSED THE CHECKS LISTED")
 CURE = "write every digit, and keep the stock in 64 bits"
 IDLE = ("every run gives exactly the same output, so the setting may not be wired into the model. If it is, print a number that it "
         "should change, or say why it changes nothing in \"same_ok\"")
+STILL = "If the model has no randomness, say so in words: \"seeds\": \"no randomness, because ...\""
 BARE = "the model prints only 0, 1 or 100, as for a yes or no, and "
 
 
@@ -147,8 +148,7 @@ def span(p, n, miss=0.05):
 
 def lacking(ok, n, need, first, k):
     """A claim held in `ok` of n runs of an option that was picked, as the best of k, on the `first` of them. In how many more would it have
-    to hold before that is more than luck? 0 when it is already. With 30 seeds and 95% needed, options that in truth hold in 92% of the runs
-    then get through in 4 to 8% of all checks, those that hold in 90% in 3% at most, however many options there are."""
+    to hold before that is more than luck? 0 when it is already."""
     usual = min(need, 0.95)
     low = need - 0.6 * math.sqrt(usual * (1 - usual) / first)
     return next(j for j in itertools.count() if span((ok + j) / (n + j), n + j, 0.1 / k)[0] >= low)
@@ -192,11 +192,7 @@ def verdict(runs, spec, like=None, more=None):
     pool = [a for a in runs if by == "holds" or claim.get(a, True) or sums[a].get("holds95", [0, 0])[1] >= need] or list(runs)
     top = max([a for a in pool if claim.get(a, True)] or pool, key=lambda a: (often[a] if by == "holds" else 0, st.mean(good[a])))
     ties = [a for a in pool if a != top and lead(*((good[top], good[a]) if score[top] == score[a] else (score[top], score[a])), 0.05 / pairs)[2] <= 0]
-    twins = {}  # options whose every run is the same as another's
-    for a, b in itertools.combinations(runs, 2):
-        if alike(runs[a], runs[b], [(a, b)], spec):
-            twins.setdefault(b, a)
-    return {"best": top, "ties": ties, "judged_by": by, "claim": claim, "twins": twins, "arms": sums, "_vals": vals, "_held": held, "_score": score, "_pool": pool, "_rows": runs}
+    return {"best": top, "ties": ties, "judged_by": by, "claim": claim, "arms": sums, "_vals": vals, "_held": held, "_score": score, "_pool": pool, "_rows": runs}
 
 
 def dusty(sums, spec):
@@ -397,6 +393,18 @@ def changes(x, y):
     return sorted({k for a in y for p, q in zip(x[a], y[a]) for k in {*p, *q} if p.get(k) != q.get(k)})
 
 
+def telling(moved, m, spec, firsts):
+    """The numbers that show whether a model uses its options, given the first run of each: what luck or a smaller step has `moved`, the yes
+    or no of a claim or, without a claim, the metric. A price shows nothing: a model that ignores the option prints it too."""
+    claim = names_in(spec.get("holds"))
+    asked = {k: {r.get(k) for r in firsts} for k in claim or [spec["metric"]] if k in firsts[0] and k not in m.settings}
+    return moved | {k for k, v in asked.items() if not claim or len(v) == 1 or v <= {0, 1}} if moved or not m.fixed else set()
+
+
+def but_for(names):
+    return f" but for {', '.join(sorted(names))}, which luck never changes" if names else ""
+
+
 def unmoved(names, what, spec):
     """A note for a check that passes although no number the answer rests on ever changed."""
     asked = {spec["metric"], *names_in(spec.get("holds"))}
@@ -456,6 +464,7 @@ def run_checks(spec, folder):
     looks = len(spec.get("steps") or []) + len(others)  # the more often two verdicts are compared, the more often luck sets them apart
     single = len(arms) == 1 and not spec.get("holds")  # one option and no claim: the mean itself is the answer
     res, later = {}, {}  # later: options that come too near to the best at a smaller step or in another order, and where
+    lucky = False  # does a trace change with the seed?
     one = m.alone(arms[0], seeds[0])
     varied = 1 + 2 * len(spec.get("steps") or []) + len(others) + traced
     total = len(arms) * (each * varied + 2) + sum(min(3, each) * len(e.get("arms", arms)) for e in spec.get("extremes") or []) + sum(each * (1 if "arm" in k else len(arms)) for k in spec.get("known") or [])
@@ -470,9 +479,10 @@ def run_checks(spec, folder):
 
     def normal(runs, now, rule="", step=False):
         """Is this the output of the normal run again, although the settings changed to `now`?"""
-        return all(a in base_runs and alike(base_runs[a], rows, [(m.base.get(k), v) for k, v in now.items()], spec, rule, m.settings, step) for a, rows in runs.items())
+        pairs = [(m.base.get(k), v) for k, v in now.items()]
+        return not any(a not in base_runs or differing(base_runs[a], rows, pairs, spec, rule, m.settings, step) for a, rows in runs.items())
 
-    echoes = set()  # numbers that repeat the step in another unit
+    echoes, stepped = set(), set()  # numbers that repeat the step in another unit, and those that change with it
 
     def only_yes_or_no():
         """Do the normal runs print nothing but yes or no, as 0 and 1 or 0 and 100? Then all of them often agree by chance, and that
@@ -506,7 +516,7 @@ def run_checks(spec, folder):
             if len(levels) < 2:
                 raise Bad(f"step '{s['param']}' = {s['value']} cannot go to a smaller whole number: none from 2 to a million divides it")
             last = levels[-1][1]
-            echoes.update(felt if idle else ())
+            (echoes if idle else stepped).update(felt)
             turned, moved, maybe, near, hidden = differs(base, last, spec, looks)
             why, still = turned + moved + maybe, any(differs(levels[-2][1], last, spec, looks)[:3])
             odd = [] if why or len(levels) < 3 else sum(differs(base, levels[1][1], spec, 10 * looks)[:2], [])  # for a tenth of the luck
@@ -548,7 +558,7 @@ def run_checks(spec, folder):
                 rows = read_csv(path)
                 lines += len(rows)
                 one = firsts.setdefault(a, rows)
-                m.lucky = m.lucky or len(one) != len(rows) or not alike(one, rows, [(str(first), str(s))], spec)
+                lucky = lucky or m.moved or len(one) != len(rows) or differing(one, rows, [(str(first), str(s))], spec)
                 for led in spec.get("ledgers", []):
                     if len(rows) <= ("start" not in led):  # one run in which nothing happens is fine, all of them are not
                         continue
@@ -622,19 +632,30 @@ def run_checks(spec, folder):
     draft = "" if n >= 20 else "a draft, use 20 or more for an answer"
     if m.fixed:
         res["seeds"] = {"pass": True, "says": f"two runs agree; there is no randomness, says the model's author: {spec['seeds']}"}
-    elif n > 1 and not m.lucky:
+    elif n > 1 and not (m.moved or lucky):
         rare = only_yes_or_no()
         says = (BARE if rare else "") + "every seed gives exactly the same output. Either {seed} never "
-        says += "reaches the generator, or luck changes no number that is printed: then print one that it does change. If the model has no "
-        says += "randomness, say so in words: \"seeds\": \"no randomness, because ...\""
+        says += "reaches the generator, or luck changes no number that is printed: then print one that it does change. " + STILL
         res["seeds"] = {"pass": None if rare and not draft else False, "says": "; ".join(filter(None, [says, draft]))}
     else:
-        same = unmoved(changes({a: r[:1] * n for a, r in base_runs.items()}, base_runs), "with every seed", spec) if n > 1 else ""
+        same = unmoved(sorted(m.moved), "with every seed", spec) if n > 1 else ""
         notes = [f"{n} seeds per arm{further}", stuck, draft, same]
         res["seeds"] = {"pass": None if stuck else not draft, "says": "; ".join(filter(None, notes))}
 
     base["caught_up"] = {a: where for a, where in later.items() if a not in base["ties"]}
     base["ties"] += base["caught_up"]
+    base["twins"], base["shifted"], names = {}, {}, set()
+    show = telling(m.moved | stepped, m, spec, [rows[0] for rows in base_runs.values()])
+    for (a, x), (b, y) in itertools.combinations(base_runs.items(), 2):
+        felt = differing(x, y, [(a, b)], spec)
+        told = show & felt if show else felt
+        gaps = {k: {short(q.get(k, 0) - p.get(k, 0), 6) for p, q in zip(x, y)} for k in told}
+        if not told:
+            base["twins"].setdefault(b, a)
+            names |= felt  # they differ in these all the same
+        elif all(len(gap) == 1 and len({p.get(k) for p in x}) > 1 for k, gap in gaps.items()):  # luck moves both, but never the gap
+            base["shifted"].setdefault(b, (a, ", ".join(sorted(told))))
+    base["twins_differ_in"] = sorted(names)
     return m, base, settled, res
 
 
@@ -714,7 +735,7 @@ def load_spec(path, seeds=None):
             if key in spec and not waived and not ok(spec[key]):
                 raise Bad(f"\"{key}\" {rule}; it is {json.dumps(spec[key])[:120]}")
     if "{seed}" not in str(spec["run"]) and not isinstance(spec.get("seeds"), str):
-        raise Bad("\"run\" has no {seed}: make the seed settable first. If the model has no randomness, say so in words: \"seeds\": \"no randomness, because ...\"")
+        raise Bad("\"run\" has no {seed}: make the seed settable first. " + STILL)
     if isinstance(spec.get("always"), str) and is_rule(spec["always"]):
         raise Bad(f"\"always\" is a list of rules: [\"{spec['always']}\"]. A plain string means the check does not apply")
     return spec, p.resolve().parent
@@ -738,10 +759,10 @@ def down(share):
 
 
 def say(v, spec):
-    out = []
+    out, side, tenth = [], *(("above", "p90") if spec.get("better") == "lower" else ("below", "p10"))
     for a, s in v["arms"].items():
         t = f"{label(a)}{spec['metric']} {about(s)}"
-        t += f" (95%), worst 10% at or {'above' if spec.get('better') == 'lower' else 'below'} {short(s['p10'] if spec.get('better') != 'lower' else s['p90'])}, range {short(s['min'])} to {short(s['max'])}" if s["sd"] else ""
+        t += f" (95%), worst 10% at or {side} {short(s[tenth])}, range {short(s['min'])} to {short(s['max'])}" if s["sd"] else ""
         if "holds95" in s:
             often = f"{down(s['holds'])} of {s['claim_runs']}" if "claim_runs" in s else f"{s['holds']:.0%} of"
             t += f"; \"{spec['holds']}\" in {often} runs ({s['holds95'][0]:.0%} to {s['holds95'][1]:.0%}), needs {down(spec.get('need', 0.95))}"
@@ -787,9 +808,18 @@ def cmd_check(a):
     sizes = res.get("step", {}).get("steps", [])
     void = [c for c in CHECKS if c in res and res[c]["pass"] is None]  # declared and run, but it tested nothing or cannot tell
     skipped.update({c: res.pop(c)["says"] for c in void})
-    if len(base["twins"]) == len(base["arms"]) - 1 > 0:
+    but = but_for(base["twins_differ_in"])
+    twins = [f"- {b} gives exactly the same output as {a} in every run{but}: the model may ignore the difference, or print nothing that shows it"
+             for b, a in base["twins"].items()]
+    if len(twins) == len(base["arms"]) - 1 > 0:
         void.append("options")
-        skipped["options"] = "tested nothing: every option gives exactly the same output in every run, so the option may not be wired into the model. If it is, print a number that it should change"
+        twins = []
+        skipped["options"] = f"tested nothing: every option gives exactly the same output in every run{but}, so the option may not be wired into the "
+        skipped["options"] += "model. If it is, print another number that it should change, such as the lowest stock"
+    for by in dict.fromkeys(base["shifted"].values()):
+        others = ", ".join(str(b) for b, x in base["shifted"].items() if x == by)
+        twins.append(f"- {others} and {by[0]} differ in {by[1]} by the same amount in every run. A price or a starting stock does that; anything "
+                     "else may not be wired into the model")
     small = dusty(base["arms"].values(), spec)
     if small:
         void.append("scale")
@@ -813,9 +843,8 @@ def cmd_check(a):
         where = {**doubt, **v.get("caught_up", {})}
         lead = f"- Best: {v['best']}" + (", not separable from " + ", ".join(f"{a} ({where[a]})" if a in where else str(a) for a in v["ties"]) if v["ties"] else "")
         lead += f"; {yardstick(v, spec, v is base)}"
-        twins = [f"- {b} gives exactly the same output as {a} in every run: two names for one thing, or an option the model ignores" for b, a in v["twins"].items()]
-        return ["", f"## {title}", ""] + ([lead] if many else []) + twins + [f"- {x}" for x in say(v, spec)]
-    lines += block("Result as the model stands", base)
+        return ["", f"## {title}", ""] + ([lead] if many else []) + [f"- {x}" for x in say(v, spec)]
+    lines += block("Result as the model stands", base) + twins
     if settled is not base:
         lines += block("Result at the smaller step", settled)
     if sizes:
@@ -879,7 +908,7 @@ def cmd_sweep(a):
     if arm is not None and "arm" not in grid:
         print(f"option {arm} only; --arm picks another, --set arm=... compares them")
     n, first = 2 if m.fixed else spec.get("seeds", 30), spec.get("first_seed", 1)
-    rows, idle, sign = [], True, -1 if spec.get("better") == "lower" else 1
+    rows, firsts, felt, sign = [], [], set(), -1 if spec.get("better") == "lower" else 1
     if math.prod(map(len, grid.values())) > 10 ** 5:
         raise Bad(f"--set asks for {math.prod(map(len, grid.values())):,} settings; try 100,000 at most")
     combos = [dict(zip(grid, c)) for c in itertools.product(*grid.values())]
@@ -888,7 +917,9 @@ def cmd_sweep(a):
         runs = m.many([arm], range(first, first + n), over)[arm]
         rows.append((over, summary(runs, spec)))
         one = runs if len(rows) == 1 else one
-        idle = idle and alike(one, runs, [(rows[0][0][k], v) for k, v in over.items()], spec)
+        firsts.append(runs[0])
+        felt |= differing(one, runs, [(rows[0][0][k], v) for k, v in over.items()], spec)
+    show = telling(m.moved, m, spec, firsts)
     need, meets = spec.get("need", 0.95), lambda s: s.get("holds", 1) >= need
     order = sorted((x for x in rows if meets(x[1])), key=lambda x: ((x[0][edge] if a.largest else -x[0][edge]) if edge else 0, sign * x[1]["mean"]), reverse=True)
     pick, tried, ties, looked = None, [], [], len(order)
@@ -917,8 +948,9 @@ def cmd_sweep(a):
         pathlib.Path(a.json).write_text(json.dumps(out, indent=1) + "\n", encoding="utf-8")
     for o, s in rows:
         print(f"{o}  {spec['metric']} {short(s['mean'])} (sd {short(s['sd'], 2)}, worst {short(s['max' if sign < 0 else 'min'])})" + (f"  holds {s['holds']:.0%}" if "holds" in s else ""))
-    notes = [dusty([s for _, s in rows], spec), "every setting gives exactly the same output, so none of them may be wired into the model" if len(rows) > 1 and idle else "",
-             "every seed gives exactly the same output, so {seed} may not reach the generator" if n > 1 and not m.fixed and not m.lucky else ""]
+    notes = [dusty([s for _, s in rows], spec), "" if len(rows) == 1 or (show & felt if show else felt) else
+             f"every setting gives exactly the same output{but_for(felt)}, so none of them may be wired into the model",
+             "every seed gives exactly the same output, so {seed} may not reach the generator" if n > 1 and not m.fixed and not m.moved else ""]
     t = pick or max(tried or [{"set": o, "fresh": s} for o, s in rows], key=lambda x: x["fresh"].get("holds", 1))  # or what came nearest
     f, was = t["fresh"], tried[0] if tried else None
     held = lambda s, form: form.format(f"holds {down(s['holds'])} ({s['holds95'][0]:.0%} to {s['holds95'][1]:.0%})") if "holds95" in s else ""

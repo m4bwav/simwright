@@ -99,8 +99,8 @@ def printed(x):
         return x
 
 
-def alike(x, y, changed, spec, rule="", but=(), step=False):
-    """Do two lists of runs give the same output? Many models print their settings back, so a number that goes from a setting's
+def differing(x, y, changed, spec, rule="", but=(), step=False):
+    """The numbers in which two lists of runs differ. Many models print their settings back, so a number that goes from a setting's
     old value to its new one (the pairs in `changed`) does not count, unless the metric or a rule asks for it. Nor does a `step`
     in another unit: minutes for hours, or steps a day."""
     asked = {spec["metric"], *names_in(spec.get("holds")), *names_in(rule)}
@@ -108,7 +108,7 @@ def alike(x, y, changed, spec, rule="", but=(), step=False):
 
     def echo(p, q):
         return (p, q) in changed or step and p and q and any(math.isclose(p * a, q * b, rel_tol=0.01) for old, new in changed for a, b in ((new, old), (old, new)))
-    return all(p.get(k) == q.get(k) or k in but or k not in asked and echo(p.get(k), q.get(k)) for p, q in zip(x, y) for k in {*p, *q})
+    return {k for p, q in zip(x, y) for k in {*p, *q} if p.get(k) != q.get(k) and k not in but and (k in asked or not echo(p.get(k), q.get(k)))}
 
 
 # ---------- running the model ----------
@@ -211,7 +211,7 @@ class Model:
         self.base = dict(spec.get("params", {}))
         self.asks = [spec["metric"]], [spec["holds"]] if spec.get("holds") else []
         self.nulls, self.settings, self.lock = Counter(), set(), threading.Lock()
-        self.runs, self.lucky = 0, False  # has another seed ever changed anything?
+        self.runs, self.moved = 0, set()  # the printed numbers that another seed has changed, in any run
         for s in spec.get("steps") or []:
             if self.base.setdefault(s["param"], s["value"]) != s["value"]:
                 raise Bad(f"step '{s['param']}' is {s['value']} under \"steps\" but {self.base[s['param']]} under \"params\"; leave it out of params")
@@ -298,8 +298,8 @@ class Model:
             got = list(ex.map(lambda j: self.run(j[0], j[1], over=over, asks=asks), jobs))
         out = {a: [g for (b, _), g in zip(jobs, got) if b == a] for a in arms}
         for a, rows in out.items():
-            other = [r for r, s in zip(rows, use) if not alike(rows, [r], [(use[0], s)], self.spec)]
-            self.lucky |= bool(other)
-            if self.fixed and other:
-                raise Bad(f"\"seeds\" says why there is no randomness ({self.spec['seeds']}), but {label(a)}two runs give different results: {rows[0]} and {other[0]}")
+            moved = set().union(*(differing(rows, [r], [(use[0], s)], self.spec) for r, s in zip(rows, use)))
+            self.moved |= moved
+            if self.fixed and moved:
+                raise Bad(f"\"seeds\" says why there is no randomness ({self.spec['seeds']}), but {label(a)}two runs give different results: {rows[0]} and {rows[1]}")
         return {a: rows[:1] * len(seeds) for a, rows in out.items()} if self.fixed else out

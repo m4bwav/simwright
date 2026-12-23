@@ -4,6 +4,15 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261223-3 · 2026-12-23 · Unreleased: a price does not show that a model uses its options
+- because: own measurements; L-017
+- files: scripts/sw.py (`telling`, `but_for`, `run_checks`, `cmd_check`, `cmd_sweep`, `verdict`), scripts/sw_model.py (`differing`, which was `alike`; `Model.many`), references/method.md (trust.json), tests
+- "Which is the cheapest pond whose frogs live through the summer?" A model that never uses the depth of the pond still prints another price for each depth, because the price is worked out from it. So the options seemed to differ, the model passed, and the cheapest pond was named best. That happened in 100 of 100 checks with each of ten models of this kind. Now options count as different only in a number that luck or a smaller step changes, in the claim's own yes or no or, when there is no claim, in the metric. If they differ in none of these, the row `options` says "tested nothing: every option gives exactly the same output in every run but for cost, which luck never changes", and the verdict is CHECKS INCOMPLETE. If that is true of only some options, a line below the result names them. `sweep` says it too.
+- An honest model can meet this when every option is good enough and it prints only a price and a yes or no: nothing in its output shows that the option matters. Print one more number that the option changes, such as the lowest stock, and it passes.
+- When a profit differs between two options by the same amount in every run, perhaps only the price of the option was taken off. The report now names such options below the result. A larger stock at the start looks the same, so the verdict stays as it was.
+- Not found: a model without randomness and without a step that ignores its options, and one where the option only sets a share of the result, such as a fee of 2 or 3%.
+- For the wiki: Reading-the-report (the row `options`, the lines on options that give the same output or differ by the same amount), Commands (`sweep`), Troubleshooting (every option gives exactly the same output).
+
 ### C-20261223-2 · 2026-12-23 · Unreleased: a yes or no that never changes is no fault
 - because: own measurements; L-006, L-016
 - files: scripts/sw.py (`only_yes_or_no`, `run_checks`, `IDLE`), scripts/sw_model.py (`printed`, `alike`), references/method.md (trust.json), tests

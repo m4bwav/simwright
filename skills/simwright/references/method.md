@@ -41,7 +41,7 @@ A smaller step should settle: the report shows three sizes. If the smallest stil
 | `workers` | how many runs go at the same time; 1 by itself when the model writes a file in its own folder. Set 1 when runs share a file elsewhere, or a port |
 | `assumptions`, `files` | printed in the report; hashed |
 
-A setting that changes no output may not be wired into the model. The step and the seed then fail: the report rests on them. A bare yes or no (0 or 1, 0 or 100) cannot tell: print a number they change, such as the lowest stock. Extremes, orders or options that change nothing count as not run, like a total that never moves. A number that only repeats a setting (`"seed": 5`, the step in minutes) is no output.
+A setting that changes no output may not be wired into the model. Step and seed then fail: the report rests on them. A bare yes or no (0 or 1, 0 or 100) cannot tell: print a number they change, such as the lowest stock. Extremes, orders or options that change nothing count as not run, like a total that never moves. Numbers that only repeat a setting (`"seed": 5`, the step in minutes) or price an option are no output.
 
 `SW sweep` varies any name in `run` except `seed` and `trace`. `--set quota=10,20 --set boats=1,2` tries every pair, `--set arm=A,B` the options; otherwise it runs the first option, or the one named with `--arm`. `--largest` and `--smallest` need a `holds` rule and number values.
 

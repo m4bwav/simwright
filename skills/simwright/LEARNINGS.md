@@ -133,3 +133,11 @@ Write an entry the moment a real signal happens: a user correction, the same err
 - Evidence: C-20261223-2, `test_a_yes_or_no_that_never_changes`
 - Scope: skill
 - Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
+
+### L-017 · 2026-12-23 · A number worked out from an input looks like a result
+- Trigger: a pond model that ignored the depth of the pond passed every check, because its price, worked out from the depth, differed between the options
+- Hypothesis: L-006 left out numbers that equal a setting, and a price is a setting times a constant. No list of formulas is long enough
+- Rule: do not ask what a number looks like, ask what moves it. One that neither luck nor a smaller step ever changes shows only that the input was read. Try each check on a model that prints something worked out from the setting under test
+- Evidence: C-20261223-3, `test_a_price_does_not_show_that_an_option_is_used`, `test_options_that_differ_by_a_price_only`
+- Scope: skill
+- Status: active · helpful 1 · harmful 0 · last_confirmed 2026-12-23
