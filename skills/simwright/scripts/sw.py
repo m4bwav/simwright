@@ -801,7 +801,7 @@ def cmd_sweep(a):
     pick, tried, ties, looked, usual = None, [], [], len(order), min(need, 0.95)
     more = lambda over, used: m.many([arm], range(first + 100000 + used, first + 100000 + used + 2 * n), over)[arm]  # on seeds this setting has not seen
     # Some of many settings hold by luck, so the more there are, the more runs the pick has to hold in. Its first ones count, as every setting had them.
-    # Then a setting that misses `need` by more than `low`, 92% where 95% are needed with 30 seeds, wins 1 sweep in 20 at most.
+    # One that in truth holds in fewer than `low` of the runs, with 30 seeds 92% where 95% are needed, then wins 1 sweep in 20 at most.
     low = need - 0.6 * math.sqrt(usual * (1 - usual) / n)
     sure = lambda a, b: span((a["holds"] * n + b["holds"] * b["n"]) / (n + b["n"]), n + b["n"], 0.1 / len(rows))[0] >= low
     while order and not pick:  # five at a time; the winner is the best on fresh seeds, not the luckiest on the first ones
