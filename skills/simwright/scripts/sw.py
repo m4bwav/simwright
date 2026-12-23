@@ -146,7 +146,7 @@ def span(p, n, miss=0.05):
 def lacking(ok, n, need, first, k):
     """A claim held in `ok` of n runs of an option that was picked, as the best of k, on the `first` of them. In how many more would it have
     to hold before that is more than luck? 0 when it is already. With 30 seeds and 95% needed, options that in truth hold in 92% of the runs
-    then get through in 4 to 8% of all checks, those that hold in 90% in 2% at most, however many options there are."""
+    then get through in 4 to 8% of all checks, those that hold in 90% in 3% at most, however many options there are."""
     usual = min(need, 0.95)
     low = need - 0.6 * math.sqrt(usual * (1 - usual) / first)
     return next(j for j in itertools.count() if span((ok + j) / (n + j), n + j, 0.1 / k)[0] >= low)
@@ -345,7 +345,7 @@ def differs(old, new, spec, m=1):
         if abs(p - q) > max(luck(d, miss), 0 if turns else 0.05):
             (turned if turns else moved).append(text)
         elif turns and a == top and any(not low <= need <= high for low, high in (span(p, len(x), 0.05 / m), span(q, len(x), 0.05 / m))):
-            maybe.append(f"{text}, and {need:.0%} are needed: that may be luck, so use more seeds")
+            maybe.append(f"{text}, and {down(need)} are needed: that may be luck, so use more seeds")
     for b in [b for b in new["_pool"] if b != top]:
         if top not in new["_pool"]:
             near.append(b)
@@ -434,10 +434,10 @@ def tried_further(m, runs, spec):
         try:  # all of them at once: every look between is one more chance to fail by luck
             more[a] = more.get(a, []) + m.many([a], range(first + tried, first + tried + lack))[a]
         except Bad as e:  # a seed may be a year of the past, and there are no more of them
-            stuck = f"; the claim of {a} may hold by luck, because no other seeds could be tried: {str(e).splitlines()[0]}"
+            stuck = f"; the claim of arm {a} may hold by luck, because it could not be tried on more seeds: {str(e).splitlines()[0]}"
             break
         base = verdict(runs, spec, more=more)
-    counts = ", ".join(f"{len(rows)} more for {a}" for a, rows in more.items())
+    counts = ", ".join(f"{len(rows)} more for arm {a}" for a, rows in more.items())
     return base, (f", and {counts}: what looks best may hold its claim by luck" if more else "") + stuck
 
 
@@ -722,7 +722,7 @@ def say(v, spec):
         t += f" (95%), worst 10% at or {'above' if spec.get('better') == 'lower' else 'below'} {short(s['p10'] if spec.get('better') != 'lower' else s['p90'])}, range {short(s['min'])} to {short(s['max'])}" if s["sd"] else ""
         if "holds95" in s:
             often = f"{down(s['holds'])} of {s['claim_runs']}" if "claim_runs" in s else f"{s['holds']:.0%} of"
-            t += f"; \"{spec['holds']}\" in {often} runs ({s['holds95'][0]:.0%} to {s['holds95'][1]:.0%}), needs {spec.get('need', 0.95):.0%}"
+            t += f"; \"{spec['holds']}\" in {often} runs ({s['holds95'][0]:.0%} to {s['holds95'][1]:.0%}), needs {down(spec.get('need', 0.95))}"
         elif "holds" in s:
             t += f"; \"{spec['holds']}\" " + ("holds" if s["holds"] else "does not hold")
         out.append(t)
@@ -891,11 +891,13 @@ def cmd_sweep(a):
         notes += [f"{was['set']} looked best first" + (f" ({short(was['first']['mean'])}) but gave {short(was['fresh']['mean'])}" if meets(was["fresh"])
                                                        else f", but the claim held in only {down(was['fresh']['holds'])} of the runs") +
                   f" on fresh seeds; {len(tried)} of {len(rows)} settings were tried on them" if was is not pick else "",
-                  f"pick {t['set']}: " + ("" if m.fixed else f"on {f['n']} fresh seeds ") + f"{spec['metric']} {about(f)}" + held(f, f", {{}}, needs {need:.0%}"),
+                  f"pick {t['set']}: " + ("" if m.fixed else f"on {f['n']} fresh seeds ") +
+                  f"{spec['metric']} {about(f)}" + held(f, f", {{}}, needs {down(need)}"),
                   f"not separable from {', '.join(str(tried[i]['set']) + held(tried[i]['fresh'], ', which {}') for i in ties)} on these seeds" if ties else "",
                   f"{edge}={t['set'][edge]} is the {end} value tried, so the limit may lie beyond it" if edge and t["set"][edge] == (max if a.largest else min)(grid[edge]) else ""]
     else:
-        notes += [f"no setting holds in {need:.0%} of runs" + (f": of {len(rows)} settings {looked} met the claim on the first {n} seeds, none of them on fresh ones" if tried else ""),
+        notes += [f"no setting holds in {down(need)} of runs" +
+                  (f": of {len(rows)} settings {looked} met the claim on the first {n} seeds, none of them on fresh ones" if tried else ""),
                   f"{t['set']} came nearest: it {held(f, '{}')}" + (", so more seeds may show that it is enough" if f["holds95"][1] >= need else "") if f["holds"] else ""]
     print("\n".join(filter(None, notes)))
     return 0 if pick else 1

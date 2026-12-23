@@ -1084,14 +1084,14 @@ class Comparing(unittest.TestCase):
         for fails, best, ties in ((15, "B", ()), (2, "B", ("C",)), (1, "C", ())):  # C breaks its claim in so many of 30 runs; 28 of 30 may be 95%
             self.assertEqual(self.best(lambda r, seed, now: {"x": x[now["arm"]] + r.gauss(0, 5), "ok": now["arm"] != "C" or seed > fails}, among, ties, holds="ok == 1"), best)
 
-    def lucky(self, late, others=1, **spec):
-        """C earns most. It holds in 29 of its first 30 runs, and on seeds that nobody has used it fails in one of `late`. A and B hold in one
-        of `others` runs."""
+    def lucky(self, late, others=10 ** 6, **spec):
+        """C earns most. It holds in 29 of its first 30 runs, and on seeds that nobody has used it fails in one of `late`. A and B fail in one
+        of `others`."""
         x = {"A": 100, "B": 110, "C": 130}
 
         def model(r, seed, now):
-            fails = seed == 7 if seed <= 30 else seed % late == 0
-            return {"x": x[now["arm"]] + r.gauss(0, 5), "ok": not fails if now["arm"] == "C" else seed % others == 0}
+            fails = seed % others == 0 if now["arm"] != "C" else seed == 7 if seed <= 30 else seed % late == 0
+            return {"x": x[now["arm"]] + r.gauss(0, 5), "ok": not fails}
         _, rep, out = self.go(model, **{"arms": ["A", "B", "C"], "steps": "no step", "holds": "ok == 1", **spec})
         return rep["result"]["best"], rep["result"]["ties"], out
 
@@ -1112,8 +1112,17 @@ class Comparing(unittest.TestCase):
         self.assertRegex(out, r"\| dt 1 \| B \|.*, holds 8\d\.\d% of \d\d runs \|\n\| dt 0\.5 \| B \|.*, holds 97% \|\n\| dt 0\.25 \| B \|")
 
     def test_no_option_meets_the_claim_although_one_looked_as_if(self):
-        best, ties, out = self.lucky(5, others=2)
-        self.assertIn("- Best: C; no option meets the claim, so judged by how often it holds, then by x", out)
+        """Its further runs count then too: with them C holds more often than the others, or less often."""
+        for late, others, best in ((5, 2, "C"), (2, 10, "B")):
+            got, ties, out = self.lucky(late, others)
+            self.assertEqual(got, best, out)
+            self.assertIn("; no option meets the claim, so judged by how often it holds, then by x", out)
+
+    def test_a_needed_share_is_not_rounded(self):
+        """99.5% are not 100%, and an option may hold in 99.7%."""
+        self.assertIn("(83% to 99%), needs 99.5%", self.lucky(10 ** 6, need=.995)[2])
+        out = self.sweep(lambda r, seed, now: {"x": now["k"] + r.gauss(0, 1), "ok": seed % 10 > 0}, "--set", "k=1,2", holds="ok == 1", need=.995)
+        self.assertIn("no setting holds in 99.5% of runs", out)
 
     def test_a_clear_winner_takes_few_more_runs(self):
         for spec, more in (({}, 27), ({"seeds": 100}, 0), ({"need": .5}, 0), ({"seeds": 6}, 0), ({"holds": None}, 0), ({"arms": ["C"]}, 0)):
@@ -1129,8 +1138,8 @@ class Comparing(unittest.TestCase):
             if seed > last:
                 raise sw.Bad(f"the model stopped with exit code 1: python model.py --year {seed}\nIndexError")
             return {"x": (120 if now["arm"] == "A" else 100) + r.gauss(0, 5), "ok": seed != 40}
-        no_more = "; the claim of A may hold by luck, because no other seeds could be tried: the model stopped with exit code 1: python model.py --year "
-        for last, more in ((30, ""), (60, ", and 19 more for A: what looks best may hold its claim by luck")):
+        no_more = "; the claim of arm A may hold by luck, because it could not be tried on more seeds: the model stopped with exit code 1: python model.py --year "
+        for last, more in ((30, ""), (60, ", and 19 more for arm A: what looks best may hold its claim by luck")):
             code, rep, out = self.go(model, arms=["A", "B"], steps="no step", holds="ok == 1")
             self.assertEqual((code, rep["result"]["best"]), (0, "A"), out)
             self.assertIn("| 30 seeds per arm" + more + no_more, out)
