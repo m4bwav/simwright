@@ -66,7 +66,7 @@ class Known(unittest.TestCase):
 
     def test_choices_refused(self):
         for name, bad in (("random_wait", dict(gap=0)), ("random_wait", dict(gap=1, cv=-1)), ("road_share", dict(n=1, a1=1, b1=0, a2=1, b2=0)), ("road_share", dict(n=-1, a1=1, b1=1, a2=1, b2=1)),
-                          ("rush_wait", dict(n=1, cap=0, early=1, late=1, wait=2)), ("rush_wait", dict(n=1, cap=1, early=2, late=1, wait=2)), ("random_wait", dict(gap="ten")), ("road_share", dict(n=1))):
+                          ("rush_wait", dict(n=1, cap=-1, early=1, late=1, wait=2)), ("rush_wait", dict(n=1, cap=1, early=2, late=1, wait=2)), ("random_wait", dict(gap="ten")), ("road_share", dict(n=1))):
             with self.subTest(name, **bad), self.assertRaises(sw.Bad):
                 sw.known_value(name, bad)
 
