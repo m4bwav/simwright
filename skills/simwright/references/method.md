@@ -66,6 +66,12 @@ Runs are compared seed by seed: means, leads, claims and the spread. A change co
 
 One generator per purpose. In agent models draw by key (`seed | agent | step | decision`), as the agents template does, so that changing one rule does not reshuffle everyone's luck; in a test this cut a comparison's noise by 40% but ran 7 times slower. Intervals come from separate runs, never from the steps of one run.
 
+## Many who choose at once
+
+Drivers who pick a road, commuters who pick an hour, sellers who pick a market: when all of them take what was best in the last round, they flip together and never settle. Tried on 330 pairs of roads, a trip then cost about 60% too much, and with half of them switching 7%. Let about a tenth choose again each round, fewer as the rounds go on (`0.1 / (1 + round / 10)` came within 0.1%), and measure the late rounds only. Print how far the split still moves: the mean over the flips can look right. Then test it under `known`: `road_share` for the split, `rush_wait` for the line at one gate. Real people may flip too; if that is what you study, say so in the assumptions.
+
+A rider who turns up at a random moment meets the long gaps more often, so the mean wait is `random_wait`, not half the mean gap.
+
 ## Assumptions to write down
 
 Who acts first and whether changes are immediate; ties (`>` or `>=`); what a dead agent leaves behind; whether a shortage is shared or first come, first served; the unit of time of every rate; what stops the run.

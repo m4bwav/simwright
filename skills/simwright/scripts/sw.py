@@ -81,6 +81,24 @@ def sir_final(r0, s0=1.0):
     return z
 
 
+def random_wait(gap, cv=0.0):
+    if gap <= 0 or cv < 0:
+        raise Bad("random_wait needs gap > 0 and cv >= 0 (the spread of the gaps, divided by their mean)")
+    return gap / 2 * (1 + cv * cv)
+
+
+def road_share(n, a1, b1, a2, b2):
+    if min(n, a1, b1, a2, b2) < 0 or not b1 + b2:
+        raise Bad("road_share needs numbers of 0 or more, and b1 or b2 above 0")
+    return max(0.0, min(n, (a2 - a1 + b2 * n) / (b1 + b2)))
+
+
+def rush_wait(n, cap, early, late, wait):
+    if n < 0 or cap <= 0 or early <= 0 or late <= 0 or wait <= early:
+        raise Bad("rush_wait needs n >= 0, cap, early and late > 0, and wait above early: else nobody minds the line and all come at once")
+    return n / cap * early * late / (early + late) / wait
+
+
 KNOWN = {
     "queue_wait": (lambda lam, mu, c=1: erlang_c(lam, mu, c) / (c * mu - lam), "mean wait in line, M/M/c: lam mu [c]"),
     "queue_length": (lambda lam, mu, c=1: lam * erlang_c(lam, mu, c) / (c * mu - lam), "mean number waiting, M/M/c: lam mu [c]"),
@@ -90,6 +108,10 @@ KNOWN = {
     "lotka_v": (lambda a, b, g, d, x, y: d * x - g * math.log(x) + b * y - a * math.log(y), "predator-prey constant of motion: a b g d x y"),
     "sir_final": (sir_final, "share infected by the end, counting those infected at the start: r0 [s0, the share susceptible at the start]"),
     "extinct": (lambda b, d, n0=1: 1.0 if b <= d else (d / b) ** n0, "chance a birth-death line dies out: b d [n0]"),
+    "random_wait": (random_wait, "mean wait of those who come at random moments, for a bus or a delivery: gap [cv, the spread of the gaps / their mean]"),
+    "road_share": (road_share, "how many of n take the first of two roads when all take the faster; a road's time is a + b * cars: n a1 b1 a2 b2"),
+    "rush_wait": (rush_wait, "longest wait when n people pick when to pass one gate, all due at one moment: n cap (people per unit of time) early late wait "
+                             "(cost of a unit of time too early, too late, in line); times wait = what the trip costs each of them"),
     "walk_var": (lambda n: float(n), "variance of a symmetric unit walk after n steps: n"),
 }
 
