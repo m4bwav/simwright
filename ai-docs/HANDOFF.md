@@ -1,6 +1,6 @@
 # simwright handoff
 
-Status: 0.4.0 is public (2026-12-23): a price does not show that a model uses its options, and a yes or no that never changes is no fault. See the [changelog](../skills/simwright/CHANGELOG.md).
+Status: 0.5.0 is public (2026-12-30): `check` tries the error tolerance of a solver that picks its own step, and eval runs no longer load the instructions of the person who runs them. See the [changelog](../skills/simwright/CHANGELOG.md).
 Next work: the cases with and without the skill, which have not been run since 0.1.0.
 
 - Before relying on "passes its tests", rerun `python -m unittest discover -s tests` (up to two minutes).
