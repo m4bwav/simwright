@@ -1,5 +1,5 @@
 """Run the evals headless; costs model runs. python run_cases.py <out dir> [--ids a,b] [--runs 1] [--plugin-dir DIR] [--jobs 2]"""
-import argparse, json, pathlib, shutil, subprocess, time
+import argparse, json, os, pathlib, shutil, subprocess, time
 from concurrent.futures import ThreadPoolExecutor
 
 HERE = pathlib.Path(__file__).parent
@@ -17,12 +17,13 @@ def one(case, n, a):
     else:
         work.mkdir(parents=True)
     cmd = [shutil.which("claude.exe") or shutil.which("claude"), "-p", case["prompt"], "--output-format", "stream-json", "--verbose",
-           "--max-turns", "40", "--setting-sources", "project", "--strict-mcp-config", "--allowedTools", *TOOLS.split()]
+           "--max-turns", "40", "--setting-sources", "", "--strict-mcp-config", "--allowedTools", *TOOLS.split()]
     if a.plugin_dir:
         cmd += ["--plugin-dir", a.plugin_dir]
+    env = {**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}  # a run sees neither the person's own notes nor, with no --setting-sources, their CLAUDE.md
     t = time.time()
     try:
-        r = subprocess.run(cmd, cwd=work, capture_output=True, text=True, encoding="utf-8", timeout=1500, stdin=subprocess.DEVNULL)
+        r = subprocess.run(cmd, cwd=work, env=env, capture_output=True, text=True, encoding="utf-8", timeout=1500, stdin=subprocess.DEVNULL)
         out, err = r.stdout, r.stderr
     except subprocess.TimeoutExpired as e:
         out, err = (e.stdout or b"").decode("utf-8", "replace"), "timeout"
