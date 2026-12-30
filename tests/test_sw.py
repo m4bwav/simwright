@@ -129,6 +129,24 @@ class Planted(unittest.TestCase):
         self.assertIn("UNRELIABLE", rep["checks"]["step"]["says"])
         self.assertGreater(rep["result_at_smaller_step"]["arms"]["null"]["holds"], .99)
 
+    TOL = {"param": "tol", "value": 1e-3, "kind": "tol"}
+
+    def test_tolerance_of_a_solver_that_picks_its_own_step(self):
+        herds = dict(run="python solver.py herds --eat 2.1 --years 40 --tol {tol}", metric="prey", seeds="no randomness")
+        halved = self.check("adaptive", **herds, steps=[{"param": "tol", "value": 1e-3}])[1]
+        self.assertEqual(halved["failed"], [], "6% off, and halves do not show it")
+        code, rep, _ = self.check("adaptive", **herds, steps=[self.TOL])
+        self.assertEqual((code, rep["failed"], rep["checks"]["step"]["steps"][0]["tried"]), (1, ["step"], [1e-3, 1e-4, 1e-5]))
+        self.assertAlmostEqual(rep["result_at_smaller_step"]["arms"]["null"]["mean"], .6073, delta=.001)
+
+    def test_event_that_the_solver_steps_over(self):
+        """The dose is missed at every tolerance, so only the total delivered shows it."""
+        for split, failed in ((0, ["known"]), (1, [])):
+            code, rep, _ = self.check("adaptive", run="python solver.py dose --split {split} --tol {tol}", metric="left", seeds="no randomness", params={"split": split},
+                                      steps=[self.TOL], known=[{"metric": "delivered", "value": 100, "source": "the dose"}])
+            self.assertEqual((code, rep["failed"]), (len(failed), failed))
+            self.assertIn("a short event, such as a dose, may be stepped over at every size", rep["checks"]["step"]["says"])
+
     def test_leak_is_named(self):
         code, rep, _ = self.check("leak", run="python colony.py --seed {seed}", metric="survivors", trace_args=["--trace", "{trace}"],
                                   ledgers=[{"stock": "store", "in": ["harvested"], "out": ["eaten", "spoiled"], "start": 120}])
@@ -192,6 +210,12 @@ class Critic(unittest.TestCase):
         body = "print(json.dumps({'x':rng.random()}))"
         self.assertEqual(self.go(body, steps=self.DT)[1]["failed"], ["step"])
         self.assertEqual(self.go(body, steps=[{"param": "dt", "value": 1.0, "same_ok": "events only"}])[0], 0)
+
+    def test_two_tolerances_get_one_note(self):
+        body = "print(json.dumps({'x':1+dt+float(sys.argv[3])}))"
+        code, rep, out = self.go(body, "{seed} {rtol} {atol}", seeds="no randomness", steps=[{"param": k, "value": v, "kind": "tol"} for k, v in (("rtol", 1e-3), ("atol", 1e-6))])
+        self.assertEqual((code, out.count("a short event")), (0, 1), out)
+        self.assertEqual([[f"{x:.9g}" for x in s["tried"]] for s in rep["checks"]["step"]["steps"]], [["0.001", "0.0001", "1e-05"], ["1e-06", "1e-07", "1e-08"]])
 
     def test_nan_and_crash_are_refused(self):
         self.assertEqual(self.go("print(json.dumps({'x':float('nan') if seed>5 else 1}))", "{seed}")[0], 2)
