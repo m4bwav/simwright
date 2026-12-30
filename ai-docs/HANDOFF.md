@@ -1,6 +1,6 @@
 # simwright handoff
 
-Status: 0.5.0 is public (2026-12-30): `check` tries the error tolerance of a solver that picks its own step, and eval runs no longer load the instructions of the person who runs them. See the [changelog](../skills/simwright/CHANGELOG.md).
+Status: 0.6.0 is public (2026-12-30): `known` has answers for drivers who pick a road, commuters who pick an hour and riders who wait for a bus. See the [changelog](../skills/simwright/CHANGELOG.md).
 Next work: the cases with and without the skill, which have not been run since 0.1.0.
 
 - Before relying on "passes its tests", rerun `python -m unittest discover -s tests` (up to two minutes).

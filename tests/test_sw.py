@@ -42,6 +42,41 @@ class Known(unittest.TestCase):
             waits = math.exp(last - most) / (sum(math.exp(x - most) for x in terms) + math.exp(last - most))
             self.assertAlmostEqual(sw.known_value("queue_wait", dict(lam=lam, mu=1, c=c)) * (c - lam) / waits, 1, places=6, msg=c)
 
+    def test_waiting_at_random_moments(self):
+        self.assertEqual(sw.known_value("random_wait", dict(gap=10)), 5)
+        self.assertEqual(sw.known_value("random_wait", dict(gap=10, cv=1)), 10)  # as in queues without memory: the whole gap
+        # gaps of 2 and 18 in turn: nine riders of ten come in a long one, and wait 9 there
+        self.assertAlmostEqual(sw.known_value("random_wait", dict(gap=10, cv=.8)), .9 * 9 + .1 * 1)
+
+    def test_no_driver_gains_by_the_other_road(self):
+        for n, a1, b1, a2, b2 in ((400, 10, .05, 14, .03), (90, 5, .2, 12, .1), (50, 5, 0, 1, .2)):
+            x = sw.known_value("road_share", dict(n=n, a1=a1, b1=b1, a2=a2, b2=b2))
+            self.assertTrue(0 < x < n)
+            self.assertAlmostEqual(a1 + b1 * x, a2 + b2 * (n - x))
+        self.assertEqual(sw.known_value("road_share", dict(n=100, a1=1, b1=.01, a2=9, b2=.01)), 100)  # nobody takes a road that is slower even when empty
+        self.assertEqual(sw.known_value("road_share", dict(n=100, a1=9, b1=.01, a2=1, b2=.01)), 0)
+
+    def test_nobody_gains_by_another_hour(self):
+        """The line follows from the answer alone; then every moment in the rush must cost the same."""
+        for n, cap, early, late, wait in ((2000, 40, .5, 2, 1), (300, 7, .9, .4, 1.1)):
+            top = sw.known_value("rush_wait", dict(n=n, cap=cap, early=early, late=late, wait=wait))
+            first, last = -top * wait / early, top * wait / late  # through the gate without a line, but early or late
+            self.assertAlmostEqual((last - first) * cap, n)  # the gate is busy from the first to the last, and all get through
+        self.assertEqual(sw.known_value("rush_wait", dict(n=0, cap=1, early=1, late=1, wait=2)), 0)
+
+    def test_choices_refused(self):
+        for name, bad in (("random_wait", dict(gap=0)), ("random_wait", dict(gap=1, cv=-1)), ("road_share", dict(n=1, a1=1, b1=0, a2=1, b2=0)), ("road_share", dict(n=-1, a1=1, b1=1, a2=1, b2=1)),
+                          ("rush_wait", dict(n=1, cap=-1, early=1, late=1, wait=2)), ("rush_wait", dict(n=1, cap=1, early=2, late=1, wait=2)), ("random_wait", dict(gap="ten")), ("road_share", dict(n=1))):
+            with self.subTest(name, **bad), self.assertRaises(sw.Bad):
+                sw.known_value(name, bad)
+
+    def test_a_value_without_end_is_refused(self):
+        """min() dropped the NaN, and road_share answered: all of them take the first road."""
+        for name, bad in (("road_share", dict(n=100, a1=1, b1=float("nan"), a2=1, b2=1)), ("road_share", dict(n=100, a1=float("inf"), b1=1, a2=float("inf"), b2=1)),
+                          ("rush_wait", dict(n=100, cap=float("inf"), early=1, late=1, wait=2))):
+            with self.subTest(name, **bad), self.assertRaises(sw.Bad):
+                sw.known_value(name, bad)
+
     def test_an_answer_that_is_no_number_is_refused(self):
         """Every result agrees with NaN, so such an answer passed."""
         for name, args in (("queue_wait", dict(lam=math.nan, mu=1)), ("logistic", dict(r=1, k=math.inf, n0=1, t=1)), ("walk_var", dict(n=math.inf))):
