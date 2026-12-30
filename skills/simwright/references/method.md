@@ -18,11 +18,12 @@ A part updated every N days by a formula is an Euler step of N days. To make it 
 - Rate or growth: `x += dt / N * change_per_N` on every small step, recomputing `change_per_N` each time. Move everything that acts on that stock (growth and hunting) to the same small step.
 - Chance: `p` per N days becomes `1 - (1 - p) ** (dt / N)`.
 - Share lost: `x *= (1 - share) ** (dt / N)`.
-- Random weather: draw it per day or year, never per step, or a smaller step changes the weather as well.
+- Random weather: draw it per day or year, never per step, or a smaller step changes the weather too.
 - A daily event: count steps. `t % 1 == 0` with `t += dt` misses days, sometimes nearly all at every step size. Print how many there were and test that under `known`.
 - Sub-step counts (`STEPS_PER_DAY = 24`): add `"kind": "per"` to the entry so the check doubles the number. Whole-number settings: add `"whole": true`.
+- An error tolerance (`solve_ivp`, `ode45`): see [solvers.md](solvers.md).
 
-A step is only a real event, not an approximation, when the thing happens at that moment: a monthly boat, a yearly tax. Say so in the assumptions and leave it alone. When you cannot tell which it is, report the answer both ways and ask.
+A step is only a real event, not an approximation, when the thing happens at that moment: a monthly boat, a yearly tax. Say so in the assumptions and leave it alone. When you cannot tell, report the answer both ways and ask.
 
 A smaller step should settle: the report shows three sizes. If the smallest still moves, keep halving, or use Runge-Kutta. The balance can be perfect at a bad step, so neither check replaces the other.
 
@@ -63,7 +64,7 @@ Runs are compared seed by seed: means, leads, claims and the spread. A change co
 
 ## Randomness
 
-One generator per purpose. In agent models draw by key (`seed | agent | step | decision`), as the agents template does, so that changing one rule does not reshuffle everyone's luck; in a test this cut the noise of a comparison by 40% but ran 7 times slower. Intervals come from separate runs, never from the steps of one run.
+One generator per purpose. In agent models draw by key (`seed | agent | step | decision`), as the agents template does, so that changing one rule does not reshuffle everyone's luck; in a test this cut a comparison's noise by 40% but ran 7 times slower. Intervals come from separate runs, never from the steps of one run.
 
 ## Assumptions to write down
 
@@ -79,7 +80,7 @@ Screen with Morris: scale each of k settings to 0..1, walk r random paths (4 to 
 
 ## When to move to a library
 
-When the runs and seeds you need no longer finish in the time you have (give the measured seconds per run), or the model needs space, networks, shared resources or collisions. Check the current version first; these were read on 2026-12-21:
+When the runs and seeds you need no longer finish in the time you have (give the measured seconds per run), or the model needs space, networks, shared resources or collisions. Check the current version first; read on 2026-12-21:
 
 - Mesa 3.5.5 (agents, grids, networks; Apache-2.0; Python 3.12+). Version 4 changes how seeds are passed, so pin a version.
 - SimPy 4.1.2 (processes that wait for, share or interrupt resources; MIT)

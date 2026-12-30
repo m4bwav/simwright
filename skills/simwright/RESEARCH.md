@@ -66,6 +66,13 @@ Best sources (primary first): JASSS, Winter Simulation Conference papers (inform
 
 Newest first. One entry per material finding; a quiet refresh gets one entry saying so. `Track` is subject, tooling, practice, or testing.
 
+### R-20261230-1 · 2026-12-30 · Solvers that pick their own step
+- Summary: `solve_ivp` uses a relative tolerance of 1e-3 and no limit on the step unless told otherwise ([SciPy](https://docs.scipy.org/doc/scipy/reference/generated/scipy.integrate.solve_ivp.html)). Computed here with SciPy 1.18.1 on 594 random models of five kinds (Brusselator, FitzHugh-Nagumo, pendulum, SEIR, draining tank; RK23, RK45 and LSODA): 192 answers at 1e-3 were over 5% off. Halving the tolerance twice passed 21 of them, a tenth and a hundredth passed 2. Of the 402 right answers the halves failed 1, the tenths none. On 399 models of five other kinds (predators and prey, Van der Pol, a forced oscillator, grazing, an infused drug) halves passed 18 of 116 wrong answers and failed 3 of 283 right ones, tenths 3 and none. What tenths pass is 5.0 to 5.1% off, at the limit itself. At a hundredth 23 of the 594 answers were still wrong, 82 at a quarter; the check with tenths passed none of them.
+- One dose of 0.05 to 3 hours at a random time in 100 hours, 75 runs: at 1e-3 the amount was over 5% off in 46, and 23 of these passed the step check, the worst 91% too low. Runs split at the dose were right in all 75, runs with a cap on the step just below the length of the dose in 65.
+- SciPy goes no lower than a relative tolerance of 2.2e-14. Started at 1e-12, its six solvers still gave three different answers, all within 1e-9 of the reference. In a unit that makes the amounts a thousand times smaller, 41 of 106 answers were wrong instead of 26 of 107 when the absolute tolerance stayed as it was, and the same 26 when it was scaled with them.
+- Found through a list on neural differential equations, whose models run on such solvers ([Awesome-Neural-Ordinary-Differential-Equations](https://github.com/ishandutta2007/Awesome-Neural-Ordinary-Differential-Equations)).
+- Track: subject · m: 2 · led to: `"kind": "tol"` in `steps`, references/solvers.md
+
 ### R-20261221-1 · 2026-12-21 · Creation pass, practice
 - Summary: AI-written simulations fail mostly in silence (arXiv 2611.10602, 2605.09360, abstracts) and models written from a full specification still come out wrong in some trials (arXiv 2602.10140, opened). Cost of the pass: 76 tool calls in one research agent.
 - Track: practice · m: 2 · led to: rule 2, the report's list of checks not run
