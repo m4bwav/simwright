@@ -435,9 +435,9 @@ def judged(fault, good, idle, tries):
 
 def sizes(step):
     """The step sizes to try: halved twice, or doubled when it counts steps. A whole number goes to numbers that divide it, because
-    what happens every 7 days is missed by steps of 3 days."""
+    what happens every 7 days is missed by steps of 3 days. A solver's error tolerance goes to a tenth and a hundredth."""
     v, tried = step["value"], [step["value"]]
-    for k in (2, 4):
+    for k in (10, 100) if step.get("kind") == "tol" else (2, 4):
         x = v * k if step.get("kind") == "per" else v / k if not step.get("whole") else next((v // f for f in range(math.ceil(2 * v / tried[-1]), int(min(v, 10 ** 6)) + 1) if v % f == 0), 0)
         tried += [int(x) if float(x).is_integer() else x] * bool(x)
     return tried
@@ -478,7 +478,7 @@ def run_checks(spec, folder):
     res, later = {}, {}  # options that come too near to the best at a smaller step or in another order, and where
     lucky = False  # does a trace change with the seed?
     one = m.alone(arms[0], seeds[0])
-    varied = 1 + 2 * len(spec.get("steps") or []) + len(others) + traced
+    varied = 1 + looks + len(spec.get("steps") or []) + traced
     total = len(arms) * (each * varied + 2) + sum(min(3, each) * len(e.get("arms", arms)) for e in spec.get("extremes") or []) + sum(each * (1 if "arm" in k else len(arms)) for k in spec.get("known") or [])
     choice = n >= 20 and len(arms) > 1 and spec.get("holds") and not m.fixed  # fewer than 20 seeds are a draft
     total += lacking(n, n, spec.get("need", 0.95), n, len(arms)) if choice else 0
@@ -520,14 +520,14 @@ def run_checks(spec, folder):
     if spec.get("steps"):
         parts, ok, sure, mute, notes, blur = [], True, False, False, [], (0, 0, False)
         for s in spec["steps"]:
-            levels, idle, felt = [(s["value"], base)], True, set()
+            name, levels, idle, felt = s["param"], [(s["value"], base)], True, set()
             for v in sizes(s)[1:]:
-                levels.append((v, verdict(m.many(arms, seeds, {s["param"]: v}), spec, base)))
-                idle &= normal(levels[-1][1]["_rows"], {s["param"]: v}, step=True)
-                felt.update(changes(base_runs, levels[-1][1]["_rows"]))
+                last = verdict(m.many(arms, seeds, {name: v}), spec, base)
+                levels.append((v, last))
+                idle &= normal(last["_rows"], {name: v}, step=True)
+                felt.update(changes(base_runs, last["_rows"]))
             if len(levels) < 2:
-                raise Bad(f"step '{s['param']}' = {s['value']} cannot go to a smaller whole number: none from 2 to a million divides it")
-            last = levels[-1][1]
+                raise Bad(f"step '{name}' = {s['value']} cannot go to a smaller whole number: none from 2 to a million divides it")
             for k in felt:
                 ends = [(x[0].get(k, 0), last["_rows"][a][0].get(k, 0)) for a, x in base_runs.items()]
                 if idle:
@@ -542,27 +542,27 @@ def run_checks(spec, folder):
             elif why and still:
                 why[-1] += " (still moving at the smallest step)"
             if idle and s.get("same_ok"):
-                notes.append(f"{s['param']} changes nothing, says the model's author: {s['same_ok']}")
+                notes.append(f"{name} changes nothing, says the model's author: {s['same_ok']}")
             elif idle and only_yes_or_no():
                 mute = True
-                notes.append(f"{s['param']} {short(s['value'])} to {short(levels[-1][0])}: {BARE}{IDLE}")
+                notes.append(f"{name} {short(s['value'])} to {short(v)}: {BARE}{IDLE}")
             elif idle:
                 ok, sure, why = False, True, [IDLE.replace("output", "output apart from " + ", ".join(sorted(felt))) if felt else IDLE]
             elif why:
                 ok, sure, settled = False, sure or bool(turned + moved + odd), settled if odd else last
             else:
-                later, blur = {**dict.fromkeys(near, f"at {s['param']} {short(levels[-1][0])}"), **later}, max(blur, hidden)
-                notes.append(unmoved(sorted(felt), f"at every {s['param']}", spec))
-            parts.append({"param": s["param"], "tried": [v for v, _ in levels], "changed": why, "settled": not still, "at": [public(l) for _, l in levels]})
+                later, blur = {**dict.fromkeys(near, f"at {name} {short(v)}"), **later}, max(blur, hidden)
+                notes += [unmoved(sorted(felt), f"at every {name}", spec), "a short event, such as a dose, may be stepped over at every size: test its total under \"known\"" * (s.get("kind") == "tol")]
+            parts.append({"param": name, "tried": [v for v, _ in levels], "changed": why, "settled": not still, "at": [public(l) for _, l in levels]})
         note, told = unseen(blur, "at a smaller step")
         told = None if mute else told
-        res["step"] = {"pass": ok and told, "says": joined("smaller steps give the same conclusion" if told else "", *notes, note) if ok else
+        res["step"] = {"pass": ok and told, "says": joined("smaller steps give the same conclusion" if told else "", *dict.fromkeys(notes), note) if ok else
                        ("UNRELIABLE" if sure else "CANNOT TELL") + " at this step: " + "; ".join(f"{p['param']} {short(p['tried'][0])} to {short(p['tried'][-1])}: " + ", ".join(p["changed"]) for p in parts if p["changed"]), "steps": parts}
 
     if traced:
         if not spec.get("trace_args"):
             raise Bad("\"ledgers\" and \"always\" need \"trace_args\", for example [\"--trace\", \"{trace}\"]")
-        leaks, broken, lines, compared, moved, firsts, hazy = [], [], 0, set(), set(), {}, {}
+        leaks, broken, lines, compared, moved, firsts, hazy, books = [], [], 0, set(), set(), {}, {}, spec.get("ledgers", [])
         with tempfile.TemporaryDirectory() as tmp:
             jobs = [(a, s, os.path.join(tmp, f"{i}.csv")) for i, (a, s) in enumerate((a, s) for a in arms for s in seeds[:each])]
             with ThreadPoolExecutor(m.workers) as ex:
@@ -576,7 +576,7 @@ def run_checks(spec, folder):
                 lines += len(rows)
                 one = firsts.setdefault(a, rows)
                 lucky = lucky or m.moved or len(one) != len(rows) or differing(one, rows, [(str(first), str(s))], spec)
-                for led in spec.get("ledgers", []):
+                for led in books:
                     if len(rows) <= ("start" not in led):  # one run without events is fine, not all of them
                         continue
                     compared.add(led["stock"])
@@ -590,14 +590,14 @@ def run_checks(spec, folder):
                     hit = breaks(rows, rule, given)
                     if hit:
                         broken.append({"arm": a, "seed": s, "rule": rule, "row": hit[0] + 1, "values": hit[1]})
-        if not lines or {x["stock"] for x in spec.get("ledgers", [])} - compared:
+        if not lines or {x["stock"] for x in books} - compared:
             raise Bad(f"the traces hold nothing to compare ({lines} rows in {len(jobs)} runs): write one row a step, and give each ledger its \"start\"")
-        still = "; ".join(f"{x['stock']} never moves in any run, so its balance was not tested" for x in spec.get("ledgers", []) if x["stock"] not in moved)
-        if spec.get("ledgers") and not moved:
+        still = "; ".join(f"{x['stock']} never moves in any run, so its balance was not tested" for x in books if x["stock"] not in moved)
+        if books and not moved:
             res["ledger"] = {"pass": None, "says": "tested nothing: " + still}
-        elif spec.get("ledgers"):
+        elif books:
             much, note = explained(hazy)
-            good = [f"every total balances at every row ({len(jobs)} runs traced, {lines} rows)", *(f"{x['stock']} row 1 not checked, no \"start\"" for x in spec["ledgers"] if "start" not in x), still, note]
+            good = [f"every total balances at every row ({len(jobs)} runs traced, {lines} rows)", *(f"{x['stock']} row 1 not checked, no \"start\"" for x in books if "start" not in x), still, note]
             res["ledger"] = {"pass": False if leaks else None if much else True, "says": joined(*good) if not leaks and not much else "cannot tell whether every total balances: " + note if not leaks else "LEAK: " + "; ".join(
                 f"{label(l['arm'])}seed {l['seed']}: {l['stock']} is off by {l['first']['gap']:+g} first at row {l['first']['row']} ({', '.join(f'{k} {v}' for k, v in l['first'].items() if k not in ('row', 'gap'))}), {l['rows']} row(s), {l['total']:+g} in all" for l in leaks[:6]), "leaks": leaks}
         if spec.get("always"):
@@ -705,8 +705,8 @@ RULES = [  # keys, what their value must be, and that in words
     ("need", lambda v: number(v) and 0 < v <= 1, "is a number above 0 and at most 1: the share of the runs"),
     ("arms", lambda v: isinstance(v, list) and all(isinstance(x, str) or number(x) for x in v) and len(set(map(str, v))) == len(v), "is a list of names or numbers, each one different"),
     ("always", lambda v: isinstance(v, list) and all(isinstance(x, str) for x in v), "is a list of rules such as \"store >= 0\""),
-    ("steps", lambda v: all(number(x["value"]) and x["value"] > 0 and x.get("kind", "per") == "per" and reason(x.get("same_ok", "none")) for x in v),
-     "has a \"value\" above 0; its \"kind\" is \"per\" or left out, its \"same_ok\" a reason in words"),
+    ("steps", lambda v: all(number(x["value"]) and x["value"] > 0 and x.get("kind", "per") in ("per", "tol") and reason(x.get("same_ok", "none")) for x in v),
+     "has a \"value\" above 0; its \"kind\" is \"per\", \"tol\" or left out, its \"same_ok\" a reason in words"),
     ("order", lambda v: isinstance(v["values"], list) and reason(v.get("same_ok", "none")), "has a list of \"values\"; its \"same_ok\" is a reason in words"),
     ("ledgers", lambda v: all(isinstance(x.get(k, []), list) for x in v for k in ("in", "out")) and all(number(x.get(k, 0)) for x in v for k in ("start", "tol_abs")) and all(share(x.get("tol", 0)) for x in v),
      "has lists of columns under \"in\" and \"out\", a number under \"start\" and \"tol_abs\", and under \"tol\" a share below 1: 5% is 0.05"),
@@ -869,10 +869,8 @@ def cmd_check(a):
         lines += ["", f"## {spec['metric']} at each step size", "", f"| Step | {' | '.join(names)} |", "|---" * (len(names) + 1) + "|"]
 
         def cell(x):
-            if "claim_runs" in x:
-                return f"{about(x)}, holds {down(x['holds'])} of {x['claim_runs']} runs"
             if "holds95" in x:
-                return f"{about(x)}, holds {x['holds']:.0%}"
+                return f"{about(x)}, holds " + (f"{down(x['holds'])} of {x['claim_runs']} runs" if "claim_runs" in x else f"{x['holds']:.0%}")
             return about(x) + ("" if "holds" not in x else ", holds" if x["holds"] else ", does not hold")
         lines += [f"| {s['param']} {short(v)} | " + (f"{l['best']} | " if many else "") + " | ".join(map(cell, l["arms"].values())) + " |"
                   for s in sizes for v, l in zip(s["tried"], s["at"])]
@@ -1017,18 +1015,20 @@ def main(argv=None):
             s.reconfigure(encoding="utf-8", errors="replace")
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = p.add_subparsers(dest="verb", required=True)
-    c = sub.add_parser("new"); c.add_argument("dir"); c.add_argument("--kind", choices=["agents", "flows", "events"], required=True); c.set_defaults(f=cmd_new)
-    c = sub.add_parser("check"); c.add_argument("spec"); c.add_argument("--out"); c.add_argument("--seeds", type=int, help="override the number of seeds, for a quick draft"); c.set_defaults(f=cmd_check)
+    c = sub.add_parser("new"); c.add_argument("dir"); c.add_argument("--kind", choices=["agents", "flows", "events"], required=True)
+    c = sub.add_parser("check"); c.add_argument("spec"); c.add_argument("--out"); c.add_argument("--seeds", type=int, help="override the number of seeds, for a quick draft")
     c = sub.add_parser("ledger"); c.add_argument("trace"); c.add_argument("--stock", required=True)
     c.add_argument("--in", dest="inp", default=""); c.add_argument("--out", default=""); c.add_argument("--start", type=float)
-    c.add_argument("--tol", type=float, default=1e-6); c.set_defaults(f=cmd_ledger)
+    c.add_argument("--tol", type=float, default=1e-6)
     c = sub.add_parser("sweep"); c.add_argument("spec"); c.add_argument("--set", action="append", required=True); c.add_argument("--arm")
     c.add_argument("--seeds", type=int); c.add_argument("--json")
-    e = c.add_mutually_exclusive_group(); e.add_argument("--largest", metavar="PARAM", help="largest value of PARAM that still holds"); e.add_argument("--smallest", metavar="PARAM", help="smallest value of PARAM that still holds"); c.set_defaults(f=cmd_sweep)
-    c = sub.add_parser("known"); c.add_argument("name", nargs="?"); c.add_argument("args", nargs="*"); c.set_defaults(f=cmd_known)
+    e = c.add_mutually_exclusive_group()
+    for end in ("largest", "smallest"):
+        e.add_argument("--" + end, metavar="PARAM", help=end + " value of PARAM that still holds")
+    c = sub.add_parser("known"); c.add_argument("name", nargs="?"); c.add_argument("args", nargs="*")
     a = p.parse_args(argv)
     try:
-        return a.f(a)
+        return {"new": cmd_new, "check": cmd_check, "ledger": cmd_ledger, "sweep": cmd_sweep, "known": cmd_known}[a.verb](a)
     except Bad as e:
         print(f"sw.py: {e}", file=sys.stderr)
         return 2
