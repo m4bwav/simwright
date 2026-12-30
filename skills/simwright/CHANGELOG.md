@@ -4,6 +4,18 @@ Every change to [SKILL.md](SKILL.md) and its companions, newest first, each with
 
 Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (IDs or "user request"), `files:` (file and section), and a sentence on what changed. Cite section headings, not line numbers.
 
+### C-20261230-2 · 2026-12-30 · 0.5.0: The tolerance of a solver that picks its own step
+- because: R-20261230-1
+- files: scripts/sw.py (`sizes`, `run_checks`, `RULES`), references/solvers.md (new), references/method.md (Expose a hidden step), tests
+- A model that runs on `solve_ivp`, `ode45` or the like has an error tolerance instead of a step. List it under `steps` with `"kind": "tol"` and `check` tries a tenth and a hundredth of it. Halving it, as before, passed 21 of 192 wrong answers on 594 random models and 18 of 116 on 399 others. Now it is 2 and 3, all of them 5.0 to 5.1% off. The last run costs about 1.6 to 3.6 times the first.
+- Such a solver can step over a short event, such as a dose, at every tolerance. When the tolerance passes, the report now says so. The new references/solvers.md tells how to prevent it and how to test for it.
+- For the wiki: The-trust-file (`steps`: `"kind": "tol"`), Reading-the-report (the line about short events).
+
+### C-20261230-1 · 2026-12-30 · 0.5.0: Eval runs no longer load the instructions of the person who runs them
+- because: the write-up of harness-eval by ashishpatel26 (https://github.com/ashishpatel26/harness-eval); own measurements
+- files: tests/run_cases.py, tests/test_run_cases.py
+- `run_cases.py` started its runs with `CLAUDE.md`, `AGENTS.md` and rules from every folder above the output folder, and inside a repository also with the notes Claude Code keeps about it. Both the runs with the skill and those without it got them. They now start with none. Results from before can differ for that reason alone.
+
 ### C-20261223-3 · 2026-12-23 · 0.4.0: a price does not show that a model uses its options
 - because: own measurements; L-017
 - files: scripts/sw.py (`telling`, `added_up`, `but_for`, `run_checks`, `cmd_check`, `cmd_sweep`, `verdict`, `joined`), scripts/sw_model.py (`differing`, which was `alike`; `Model.many`), references/method.md (trust.json), tests
