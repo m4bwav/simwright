@@ -1,0 +1,10 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "simwright",
+  "description": "Build simulations of systems that change over time and check whether their answers hold: smaller time steps, balances at every step, many seeds, extreme inputs and known answers. sw.py new, check, ledger, sweep, known.",
+  "author": {
+    "name": "m4bwav"
+  },
+  "repository": "https://github.com/m4bwav/simwright",
+  "license": "MIT"
+}

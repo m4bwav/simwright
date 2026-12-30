@@ -18,6 +18,8 @@ claude plugin marketplace add m4bwav/simwright
 claude plugin install simwright@simwright
 ```
 
+Google Antigravity: `agy plugin install https://github.com/m4bwav/simwright`.
+
 Other agents (Copilot, Codex, Cursor, Gemini CLI): copy `skills/simwright` into the agent's skills folder.
 
 Python 3.9 or later. `sw.py` uses the standard library only. Your model can be in [any language](#check-a-program-you-already-have), as long as it prints a line of JSON.
