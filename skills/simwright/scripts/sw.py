@@ -119,6 +119,8 @@ KNOWN = {
 def known_value(name, args):
     if name not in KNOWN:
         raise Bad(f"no known answer '{name}'; there are {', '.join(KNOWN)}")
+    if any(isinstance(v, float) and not math.isfinite(v) for v in args.values()):
+        raise Bad(f"{name} needs numbers that end, not {args}")
     try:
         value = KNOWN[name][0](**args)
         int(value)  # what is no number, or without end, stops here: every result agrees with it

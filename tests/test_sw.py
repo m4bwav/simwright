@@ -70,6 +70,13 @@ class Known(unittest.TestCase):
             with self.subTest(name, **bad), self.assertRaises(sw.Bad):
                 sw.known_value(name, bad)
 
+    def test_a_value_without_end_is_refused(self):
+        """min() dropped the NaN, and road_share answered: all of them take the first road."""
+        for name, bad in (("road_share", dict(n=100, a1=1, b1=float("nan"), a2=1, b2=1)), ("road_share", dict(n=100, a1=float("inf"), b1=1, a2=float("inf"), b2=1)),
+                          ("rush_wait", dict(n=100, cap=float("inf"), early=1, late=1, wait=2))):
+            with self.subTest(name, **bad), self.assertRaises(sw.Bad):
+                sw.known_value(name, bad)
+
     def test_an_answer_that_is_no_number_is_refused(self):
         """Every result agrees with NaN, so such an answer passed."""
         for name, args in (("queue_wait", dict(lam=math.nan, mu=1)), ("logistic", dict(r=1, k=math.inf, n0=1, t=1)), ("walk_var", dict(n=math.inf))):

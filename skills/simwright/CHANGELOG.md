@@ -8,7 +8,8 @@ Entry shape: `### C-YYYYMMDD-n · date · one-line summary`, then `because:` (ID
 - because: R-20261230-3
 - files: scripts/sw.py (`KNOWN`: `random_wait`, `road_share`, `rush_wait`), references/method.md (Many who choose at once, new), tests
 - Until now a model of drivers, commuters or riders had no analytic answer to be tested against. `random_wait` is the mean wait of someone who comes at a random moment when the gaps differ in length. `road_share` is how many take the first of two roads when nobody gains by changing. `rush_wait` is the longest line at one gate when everybody is due at the same moment and picks when to come.
-- The method now warns of models in which everyone chooses again at once: they flip between the options for ever, and the mean can still look right.
+- The method now warns of models in which everyone chooses again at once: they flip between the options for ever, and the mean can still look right. For the choice of an hour it says that learning agents do not settle, and how to test the line without them.
+- `known` refuses values without end (`nan`, `inf`): `road_share` had answered that all take the first road.
 - For the wiki: Commands (`known`).
 
 ### C-20261230-2 · 2026-12-30 · 0.5.0: The tolerance of a solver that picks its own step
