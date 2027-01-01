@@ -71,6 +71,8 @@ case("sweep", "python sw.py sweep flows/trust.json --set harvest=0.2,0.3,0.4,0.5
 case("known", "python sw.py known")
 case("known-queue", "python sw.py known queue_wait lam=0.5 mu=1")
 case("known-sir", "python sw.py known sir_final r0=2")
+case("known-rush", "python sw.py known rush_wait n=2000 cap=40 early=0.5 late=2 wait=1")
+case("known-bus", "python sw.py known random_wait gap=10 cv=0.8")
 case("err-typo", "python sw.py check typo.json")
 case("err-noseed", "python sw.py check noseed.json")
 case("err-nometric", "python sw.py check nometric.json")

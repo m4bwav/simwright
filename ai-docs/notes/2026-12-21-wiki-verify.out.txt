@@ -249,6 +249,9 @@ lotka_period   predator-prey period for small swings: a (prey birth) g (predator
 lotka_v        predator-prey constant of motion: a b g d x y
 sir_final      share infected by the end, counting those infected at the start: r0 [s0, the share susceptible at the start]
 extinct        chance a birth-death line dies out: b d [n0]
+random_wait    mean wait of those who come at random moments, for a bus or a delivery: gap [cv, the spread of the gaps / their mean]
+road_share     how many of n take the first of two roads when all take the faster; a road's time is a + b * cars: n a1 b1 a2 b2
+rush_wait      longest wait when n people pick when to pass one gate, all due at one moment: n cap (people per unit of time) early late wait (cost of a unit of time too early, too late, in line); times wait = what the trip costs each of them
 walk_var       variance of a symmetric unit walk after n steps: n
 exit 0
 
@@ -260,6 +263,16 @@ exit 0
 ### known-sir
 $ python sw.py known sir_final r0=2
 {"answer": "sir_final", "value": 0.7968121300200202}
+exit 0
+
+### known-rush
+$ python sw.py known rush_wait n=2000 cap=40 early=0.5 late=2 wait=1
+{"answer": "rush_wait", "value": 20.0}
+exit 0
+
+### known-bus
+$ python sw.py known random_wait gap=10 cv=0.8
+{"answer": "random_wait", "value": 8.200000000000001}
 exit 0
 
 ### err-typo
@@ -471,15 +484,15 @@ Question: Are more than 300 fish left after 60 years when a quarter is caught ea
 
 ## Result as the model stands
 
-- fish 685.4 ± 7.7 (95%), worst 10% at or below 652.2, range 646.9 to 716.9; "fish > 300" in 100% of runs (89% to 100%), needs 95%
+- fish 688.7 ± 6.7 (95%), worst 10% at or below 662.3, range 650.5 to 728.5; "fish > 300" in 100% of runs (89% to 100%), needs 95%
 
 ## fish at each step size
 
 | Step | fish |
 |---|---|
-| dt 0.25 | 685.4 ± 7.7, holds 100% |
-| dt 0.125 | 691 ± 7.4, holds 100% |
-| dt 0.0625 | 684.5 ± 6.1, holds 100% |
+| dt 0.25 | 688.7 ± 6.7, holds 100% |
+| dt 0.125 | 686.8 ± 5.6, holds 100% |
+| dt 0.0625 | 686.1 ± 4.7, holds 100% |
 
 ## Assumptions
 
