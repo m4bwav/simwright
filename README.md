@@ -73,7 +73,7 @@ Next to it goes a `trust.json`:
 
 The verdict above it is CHECKS INCOMPLETE, because nothing has checked yet that no eggs appear from nowhere. The report names what is missing. Three things to know:
 
-- `steps` says in words that a day is no approximation. A program that cuts time into pieces, such as an hour for a tank that fills all day, takes the piece from the command line too: `"steps": [{"param": "dt", "value": 1.0}]`, with `{dt}` in `run`.
+- `steps` says in words that a day is no approximation. A program that cuts time into pieces, such as an hour for a tank that fills all day, takes the piece from the command line too: `"steps": [{"param": "dt", "value": 1.0}]`, with `{dt}` in `run`. A solver that picks its own step (`solve_ivp`, `ode45`) has an error tolerance instead; add `"kind": "tol"` and `check` tries a tenth and a hundredth of it.
 - The report says `not separable` when luck alone could explain which option comes out best. `sw.py check trust.json --seeds 200` plays more years.
 - JavaScript's `Math.random()` takes no seed. [The page for your own program](https://github.com/m4bwav/simwright/wiki/Your-own-program) has a generator to copy, and shows how to check the balance.
 
@@ -87,7 +87,7 @@ The wiki explains [every key of trust.json](https://github.com/m4bwav/simwright/
 | `check trust.json` | same seed repeats, smaller steps, balance at every row, row rules, extreme inputs, acting order, known answers, spread over seeds |
 | `ledger trace.csv --stock food --in grown --out eaten` | the first row where a total stops balancing |
 | `sweep trust.json --set quota=10,20,30 --largest quota` | tries settings over many seeds, confirms the pick on fresh ones. `--smallest` looks for the least that is enough, `--set arm=A,B` compares the options |
-| `known` | the analytic answers a model can be tested against, such as queue waits and epidemic sizes |
+| `known` | the analytic answers a model can be tested against: queue waits, epidemic sizes, predator and prey, the wait for a bus, how drivers split between two roads, the line at a rush hour |
 
 ## Evidence
 
